@@ -126,7 +126,7 @@ Owners: S01 with S02, S03, S04, S08, S10.
 | `quivit-custom-css` | `localStorage` | `shared/theme.js:syncThemeStorage` (S01) | `themePrePaint.js` (S01) | Same single-owner rule as `quivit-theme`. |
 | `options-active-tab` | `sessionStorage` | `options.js` (S03) | `options.js` (S03) | Move from `localStorage` to `sessionStorage`; remove `main.js:65` reach-in (S02) and update `core.js:25` comment (S01). |
 | `quivit-metadata-current` | `localStorage` | `metadataBadge.js` (S02) | `metadata-window.js` (S03) | Defer cover generation until Metadata opens; emit explicit `{ meta: null, coverSrc: null }` on `metadata-data`; remove redundant write at `metadata-window.js:199`. |
-| `icon:*` | `localStorage` | `filepanel/nativeIconCache.js` (S04) | `filePanel.js` (S04) | Stop clearing on `window.focus` (`filePanel.js:3131`) per `AGENTS.md` Example #2. |
+| `icon:*` | `localStorage` | `filepanel/nativeIconCache.js` (S04) | `filePanel.js` (S04) | Stop clearing on `window.focus` (`filePanel.js:3131`) to preserve the persistent `icon:*` cache. |
 | `quivit_library_collapsed` | Removed | None | None | Delete dead key and helpers (`libraryStore.js:51-63`, S04). |
 | `quivit_library_providers_collapsed`, `quivit_library_provider_order`, `quivit_library_active_*` | `localStorage` | `libraryStore.js` (S04) | `libraryStore.js` (S04) | Cache parsed state in memory; document alongside `core.js:20-37` persistence policy. |
 

@@ -43,7 +43,7 @@ Counts above were verified directly on disk. Zero files in S04 are cohesive as w
   **Agreed fix.** Record `thumbnailCache.set(src, true)` in the shared list-row `onload` path for `/archive/` entries, and skip Phase 1b blanking while an entry remains cached and within decoded budget.
 
 - **`S04-06` [Blocking] [Agreed] `window.focus` wipes all `icon:*` caches on every focus switch (`L3129-3132`, `L727-743`).**
-  `window.addEventListener('focus', ...)` calls `refreshNativeIcons()` (`L727-743`), which invokes `invalidate_native_icon_cache` in Rust, clears `iconCache`, deletes every `icon:*` key from `localStorage`, and runs `redrawNativeIcons()` plus `renderLibrary()` (a full `read_library_tree` disk walk). Every Alt+Tab or window click destroys the persistent icon cache described in `AGENTS.md` Example #2.
+  `window.addEventListener('focus', ...)` calls `refreshNativeIcons()` (`L727-743`), which invokes `invalidate_native_icon_cache` in Rust, clears `iconCache`, deletes every `icon:*` key from `localStorage`, and runs `redrawNativeIcons()` plus `renderLibrary()` (a full `read_library_tree` disk walk). Every Alt+Tab or window click destroys the persistent `icon:*` cache documented in `.agents/architecture-state.md`.
   **Agreed fix.** Remove `refreshNativeIcons()` from the `window.focus` listener, keep `refreshNativeIcons()` only for explicit user refresh or file-association updates, and gate `refreshFilesystemState()` on `hostsWorkspaceSurface('fileList')`.
 
 - **`S04-07` [Blocking] [Agreed] Detached `?surface=fileList` duplicate work and double `dims` RPC (`L2665`, `L2949-3164`, `L3079-3126`, `L3117-3125`).**
@@ -67,7 +67,7 @@ Counts above were verified directly on disk. Zero files in S04 are cohesive as w
   **Agreed fix.** Reuse cached `_libraryTreeCache` (and cached manifest) on provider-filter-only switches in `libraryPanel` and `menubar.js`, and remove `syncWorkspaceDownloadStatus` calls from `filePanel.js:427,434`.
 
 - **`S04-11` [Warning] [Agreed] Unbounded `iconCache`, redundant `Image` probe, and `setThumbnailIcon` cache bypass (`L271-277`, `L691`, `L757`, `L792-798`).**
-  `iconCache` (`L691`) is an unbounded `Map` (violating `AGENTS.md` Example #6), `fetchNativeIcon()` (`L794-797`) creates a `new Image()` probe before assigning `protocolSrc` to visible `<img>` elements, and `setThumbnailIcon()` (`L271-277`) bypasses `iconCache` and `localStorage`.
+  `iconCache` (`L691`) is an unbounded `Map` (violating `AGENTS.md` Explicit named cache limits), `fetchNativeIcon()` (`L794-797`) creates a `new Image()` probe before assigning `protocolSrc` to visible `<img>` elements, and `setThumbnailIcon()` (`L271-277`) bypasses `iconCache` and `localStorage`.
   **Agreed fix.** Cap `iconCache` with `BoundedMap(ICON_CACHE_CAPACITY)` (512), eliminate the redundant `Image()` probe by wiring fallback `onerror` directly on icon slots (or caching resolved URIs), and route `setThumbnailIcon` through the shared icon cache.
 
 - **`S04-12` [Warning/Nit] [Agreed] Duplication and dead code (`L251`, `L478`, `L979-994`, `L1011-1018`, `L1024`, `L1165`, `L1177`, `L1364-1365`, `L1388`, `L1523`, `L1556-1570`, `L1578`, `L1723`, `L1732`, `L1890`, `L2514`, `L2725`, `L2800`, `L2803`, `L2839`, `L3445`, `L3447`).**
