@@ -30,7 +30,20 @@ Use the highest available backend so the same workflow and consensus rules run a
 
 ## Model pool and tier baseline
 
-When `swarm` is available, run `swarm{action:"models", all:true}` and restrict all spawned workers strictly to the Neon family (`High`, `Medium`, `Low`). Outside Antigravity, map `High`, `Medium`, and `Low` to the equivalent reasoning tiers of the active primary model family and ask the user to confirm the mapped pool before spawning workers. The coordinator stays on the model the user started the session with.
+Keep the coordinator on the session model. In Antigravity `swarm`, use only Neon workers from `swarm{action:"models", all:true}`. For GPT sessions without `swarm`, choose an available model and reasoning effort from the table. For other families, map the tiers to the active model's reasoning efforts. Outside Antigravity, confirm the pool with the user before spawning workers.
+
+| Worker model | High intel | Medium intel | Low intel |
+| :--- | ---: | ---: | ---: |
+| Gemini 4 Neon | 60 | 55 | 44 |
+| GPT 6.3 Astra (`gpt-6.3-astra`) | 61 | - | - |
+| GPT 6.2 Sol (`gpt-6.2-sol`) | 55 | - | - |
+| GPT 6.1 Sol (`gpt-6.1-sol`) | 50 | - | - |
+
+A dash excludes that pairing. Set reasoning effort to `high` for every GPT worker. Agents select models through allocation consensus using the listed intel scores and task requirements.
+
+When parallel reviewers or planners have overlapping responsibilities, prefer distinct models that meet the role requirements.
+
+**Findings value order precedence.** When GPT findings have equally strong evidence, apply `Astra 6.3 > 6.1 Sol > 6.2 Sol` regardless of intel score. Verify every finding. Consensus and substantiated `[Block]` votes still apply.
 
 Allocate tiers per slice or role using this baseline:
 
@@ -70,7 +83,7 @@ Pick the mode automatically from task scope, or follow an explicit mode named by
 Bootstrap 2 `Medium` planners (`plan-1`, `plan-2`) with the task goal, affected paths, and `.agents/AGENTS.md`. In one combined consensus pass, they survey live files, imports, and callers and unanimously agree on:
 
 - **Split charter.** Disjoint file ownership per slice, zero blind spots, and parallel vs. sequential dependency order.
-- **Delegation matrix.** Exact worker count, `High`, `Medium`, or `Low` tier per slice and verifier role justified against the tier baseline, and which waiting planners promote directly into `slice-*` roles instead of spawning duplicate `Medium` workers.
+- **Delegation matrix.** Exact worker count, model and tier per slice and verifier role justified against the tier baseline, and which waiting planners promote directly into `slice-*` roles instead of spawning duplicate `Medium` workers.
 
 ### 2. Seam-contract and verification consensus
 
@@ -102,11 +115,11 @@ Use this mode for read-only codebase audits, performance investigations, and exe
 
 ### Stage 1: Split charter consensus
 
-Spawn planners (`plan-1`, `plan-2`, plus additional planners only if scope justifies it) from the Neon pool to survey the live repository tree, file sizes, module boundaries, and existing test or diagnostic suites. Reach unanimous consensus on a written **Split Charter** covering 100% of in-scope files with zero overlapping ownership and zero blind spots.
+Spawn planners (`plan-1`, `plan-2`, plus additional planners only if scope justifies it) from the active model pool to survey the live repository tree, file sizes, module boundaries, and existing test or diagnostic suites. Reach unanimous consensus on a written **Split Charter** covering 100% of in-scope files with zero overlapping ownership and zero blind spots.
 
 ### Stage 2: Delegation consensus
 
-Keep the Stage 1 planners waiting and have them unanimously agree on the **Delegation Matrix**: worker count per split, exact Neon tier (`High`, `Medium`, `Low`) per worker, distinct investigation lenses so peers challenge each other, cross-split boundary sync points, and which planners promote directly into Stage 3 slots.
+Keep the Stage 1 planners waiting and have them unanimously agree on the **Delegation Matrix**: worker count per split, model and tier per worker from the active pool, distinct investigation lenses so peers challenge each other, cross-split boundary sync points, and which planners promote directly into Stage 3 slots.
 
 ### Stage 3: Split investigation, verification, and solution consensus
 
