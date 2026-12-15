@@ -28,24 +28,24 @@ Use the highest available backend so the same workflow and consensus rules run a
 3. **Subagent spawning with coordinator relay.** When no shared board or peer messaging tool is available, spawn subagents and relay findings, seam proposals, votes, and post-change diffs across the same subagents, allowing up to 2 debate rounds on ties.
 4. **Single-agent fallback.** When no multi-agent tool is available, execute slices sequentially in one session. Follow with an explicit adversarial pass that re-verifies `file:line` targets, callers, and contracts against live code before finishing.
 
-## Model pool and tier baseline
+## Worker selection
 
-Keep the coordinator on the session model. In Antigravity `swarm`, use only Neon workers from `swarm{action:"models", all:true}`. For GPT sessions without `swarm`, choose an available model and reasoning effort from the table. For other families, map the tiers to the active model's reasoning efforts. Outside Antigravity, confirm the pool with the user before spawning workers.
+Keep the coordinator on the session model. Agents agree on worker counts and assignments by workflow tier. Outside Antigravity and GPT sessions, choose models and reasoning efforts that match the allocation table's intent for each tier.
 
-| Worker model | High intel | Medium intel | Low intel |
-| :--- | ---: | ---: | ---: |
-| Gemini 4 Neon | 60 | 55 | 44 |
-| GPT 6.3 Astra (`gpt-6.3-astra`) | 61 | - | - |
-| GPT 6.2 Sol (`gpt-6.2-sol`) | 55 | - | - |
-| GPT 6.1 Sol (`gpt-6.1-sol`) | 50 | - | - |
+| Worker model | Effort (intel) | Allocation by workflow tier |
+| :--- | :--- | :--- |
+| Gemini 4 Neon | High (60), Medium (55), Low (44) | Use only Neon in Antigravity. Match effort to the tier. |
+| GPT 6.3 Astra (`gpt-6.3-astra`) | `high` (61) | Any tier by consensus. |
+| GPT 6.1 Sol (`gpt-6.1-sol`) | `high` (50) | Default for `Medium` work. Also covers `Low` mechanical tasks. |
+| GPT 6.2 Sol (`gpt-6.2-sol`) | `high` (55) | Reserve for `High` work, especially edge cases at module boundaries. Always pair with Astra 6.3 or Sol 6.1 on the same scope. |
 
-A dash excludes that pairing. Set reasoning effort to `high` for every GPT worker. Agents select models through allocation consensus using the listed intel scores and task requirements.
+### GPT workers
 
-When parallel reviewers or planners have overlapping responsibilities, prefer distinct models that meet the role requirements.
+Use only the listed GPT models at `high` effort, even for `Medium` and `Low` tasks. Prefer distinct models when reviewers or planners share a scope. Weigh equally supported findings in the order `Astra 6.3 > Sol 6.1 > Sol 6.2`.
 
-**Findings value order precedence.** When GPT findings have equally strong evidence, apply `Astra 6.3 > 6.1 Sol > 6.2 Sol` regardless of intel score. Verify every finding. Consensus and substantiated `[Block]` votes still apply.
+Sol 6.2 has the habit of flagging edge cases that no current caller reaches. Before the consensus vote, the paired Astra 6.3 or Sol 6.1 reviewer must independently trace each Sol 6.2 finding and answer one question. **What would this fix improve today?** Cite a reachable failure, a contract or rule violation, or a concrete maintenance cost. Drop the proposal under YAGNI if it only serves a hypothetical future use.
 
-Allocate tiers per slice or role using this baseline:
+### Tier baseline
 
 - **`Medium` as default workhorse.** Planning consensus, standard feature or bugfix slices, routine refactors, and standard verification.
 - **`High` for targeted precision.** Concurrency and async lifecycles, streaming, memory, or backpressure paths, storage, quota, or transaction invariants, cross-layer synthesis, final audit sign-off, and complex slices where a small mistake breaks contracts. Never blanket-assign `High`. Cite the specific files or invariants justifying the extra cost.
