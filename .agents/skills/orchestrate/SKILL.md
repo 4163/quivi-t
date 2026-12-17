@@ -30,27 +30,28 @@ Use the highest available backend so the same workflow and consensus rules run a
 
 ## Worker selection
 
-Keep the coordinator on the session model. Agents agree on worker counts and assignments by workflow tier. Outside Antigravity and GPT sessions, choose models and reasoning efforts that match the allocation table's intent for each tier.
+Keep the coordinator on the session model. Agents agree on worker counts and assignments by task tier. Use only the listed Gemini options in Antigravity and the listed GPT options in GPT sessions. Other harnesses should match the table's intent for each tier.
 
-| Worker model | Effort (intel) | Allocation by workflow tier |
+| Worker model | Effort (intel) | Allocation by task tier |
 | :--- | :--- | :--- |
-| Gemini 4 Neon | High (60), Medium (55), Low (44) | Use only Neon in Antigravity. Match effort to the tier. |
-| GPT 6.3 Astra (`gpt-6.3-astra`) | `high` (61) | Any tier by consensus. |
-| GPT 6.1 Sol (`gpt-6.1-sol`) | `high` (50) | Default for `Medium` work. Also covers `Low` mechanical tasks. |
-| GPT 6.2 Sol (`gpt-6.2-sol`) | `high` (55) | Reserve for `High` work, especially edge cases at module boundaries. Always pair with Astra 6.3 or Sol 6.1 on the same scope. |
+| Gemini 4 Neon | `High` (60), `Medium` (55) | Default to `High` for `Precision` and `Medium` for `Standard` and `Mechanical`. |
+| Gemini 4 Carbon | `High` (60) | Reserve for `Precision` work, especially edge cases at module boundaries. Always pair with Neon on the same scope. |
+| GPT 6.3 Astra (`gpt-6.3-astra`) | `high` (61) | Default for `Precision`. |
+| GPT 6.1 Sol (`gpt-6.1-sol`) | `high` (50) | Default for `Standard` work. Also covers `Mechanical` tasks. |
+| GPT 6.2 Sol (`gpt-6.2-sol`) | `high` (55) | Reserve for `Precision` work, especially edge cases at module boundaries. Always pair with Astra 6.3 or Sol 6.1 on the same scope. |
 
-### GPT workers
+### Worker pairing and findings
 
-Use only the listed GPT models at `high` effort, even for `Medium` and `Low` tasks. Prefer distinct models when reviewers or planners share a scope. Weigh equally supported findings in the order `Astra 6.3 > Sol 6.1 > Sol 6.2`.
+Prefer distinct models when reviewers or planners share a scope. Use `high` effort for GPT workers across all task tiers. Weigh equally supported GPT findings in the order `Astra 6.3 > Sol 6.1 > Sol 6.2`.
 
-Sol 6.2 has the habit of flagging edge cases that no current caller reaches. Before the consensus vote, the paired Astra 6.3 or Sol 6.1 reviewer must independently trace each Sol 6.2 finding and answer one question. **What would this fix improve today?** Cite a reachable failure, a contract or rule violation, or a concrete maintenance cost. Drop the proposal under YAGNI if it only serves a hypothetical future use.
+Carbon and Sol 6.2 have a habit of flagging edge cases that no current caller reaches. Before the consensus vote, the paired reviewer must independently trace each finding from either model and answer one question. **What would this fix improve today?** Cite a reachable failure, a contract or rule violation, or a concrete maintenance cost. Drop the proposal under YAGNI if it only serves a hypothetical future use.
 
-### Tier baseline
+### Task tiers
 
-- **`Medium` as default workhorse.** Planning consensus, standard feature or bugfix slices, routine refactors, and standard verification.
-- **`High` for targeted precision.** Concurrency and async lifecycles, streaming, memory, or backpressure paths, storage, quota, or transaction invariants, cross-layer synthesis, final audit sign-off, and complex slices where a small mistake breaks contracts. Never blanket-assign `High`. Cite the specific files or invariants justifying the extra cost.
-- **`Low` for bounded mechanical work.** Deterministic, low-ambiguity work such as wide grep sweeps, dead-code removal, or mechanical edits following an exact agreed spec. Never assign `Low` solo to architecture judgment, control-flow changes, or high-risk verification.
-- **Minimum verification floor.** Every final verification sign-off and every `[Block]` resolution on a contract or safety issue must include at least one `Medium` or `High` verifier.
+- **`Standard`.** Default for planning consensus, feature or bugfix slices, routine refactors, and standard verification.
+- **`Precision`.** Reserve for concurrency and async lifecycles, streaming, memory, or backpressure paths, storage, quota, or transaction invariants, cross-layer synthesis, final audit sign-off, and complex slices where a small mistake breaks contracts. Never blanket-assign `Precision`. Cite the specific files or invariants justifying the extra cost.
+- **`Mechanical`.** Use only for deterministic, low-ambiguity work such as wide grep sweeps, dead-code removal, or mechanical edits following an exact agreed spec. Never assign a `Mechanical` worker alone to architecture judgment, control-flow changes, or high-risk verification.
+- **Minimum verification floor.** Every final verification sign-off and every `[Block]` resolution on a contract or safety issue must include at least one verifier using `Medium` or higher reasoning effort.
 
 ## Unanimous consensus protocol
 
@@ -72,18 +73,18 @@ Pick the mode automatically from task scope, or follow an explicit mode named by
 ## Direct mode
 
 1. **Analyze scope and split.** Read the affected files, check `.agents/AGENTS.md`, and divide the work into slices with exclusive file ownership.
-2. **Delegate slices.** Spawn `slice-*` workers (`Medium` default, `Low` for purely mechanical slices, `High` only for justified high-risk paths). Give each worker exclusive files, state off-limits files, list exact shared interfaces if parallel slices meet at a seam, require local build or syntax checks, and require reporting `@coordinator [done]` with a short summary rather than `@all`. Run independent slices in parallel and dependent slices sequentially.
-3. **Verify runtime and diff.** Once all slices finish local checks, leave `slice-*` workers `waiting` and spawn 1 fresh verifier (`verify-1`, `Medium` default or `High` for high-risk paths) to run the project build, typecheck, existing tests, and live runtime checks across slice boundaries, and inspect `git diff` and `git status` against scope and `.agents/AGENTS.md`. If any check fails or cleanup is needed, route the exact error or finding back to the responsible waiting `slice-*` worker via `post_message` (`@<name>`), wait for its fix and local re-check, then have `verify-1` re-verify.
+2. **Delegate slices.** Spawn `slice-*` workers (`Standard` by default, `Mechanical` for exact edits, `Precision` for justified high-risk paths). Give each worker exclusive files, state off-limits files, list exact shared interfaces if parallel slices meet at a seam, require local build or syntax checks, and require reporting `@coordinator [done]` with a short summary rather than `@all`. Run independent slices in parallel and dependent slices sequentially.
+3. **Verify runtime and diff.** Once all slices finish local checks, leave `slice-*` workers `waiting` and spawn 1 fresh verifier (`verify-1`, `Standard` by default or `Precision` for high-risk paths) to run the project build, typecheck, existing tests, and live runtime checks across slice boundaries, and inspect `git diff` and `git status` against scope and `.agents/AGENTS.md`. If any check fails or cleanup is needed, route the exact error or finding back to the responsible waiting `slice-*` worker via `post_message` (`@<name>`), wait for its fix and local re-check, then have `verify-1` re-verify.
 4. **Final handoff.** Leave workers `waiting` and present a concise summary of verified changes and check results.
 
 ## Consensus implementation mode
 
 ### 1. Split charter and delegation consensus
 
-Bootstrap 2 `Medium` planners (`plan-1`, `plan-2`) with the task goal, affected paths, and `.agents/AGENTS.md`. In one combined consensus pass, they survey live files, imports, and callers and unanimously agree on:
+Bootstrap 2 `Standard` planners (`plan-1`, `plan-2`) with the task goal, affected paths, and `.agents/AGENTS.md`. In one combined consensus pass, they survey live files, imports, and callers and unanimously agree on:
 
 - **Split charter.** Disjoint file ownership per slice, zero blind spots, and parallel vs. sequential dependency order.
-- **Delegation matrix.** Exact worker count, model and tier per slice and verifier role justified against the tier baseline, and which waiting planners promote directly into `slice-*` roles instead of spawning duplicate `Medium` workers.
+- **Delegation matrix.** Exact worker count, model and tier per slice and verifier role justified against the task tier definitions, and which waiting planners promote directly into `slice-*` roles instead of spawning duplicate `Standard` workers.
 
 ### 2. Seam-contract and verification consensus
 
@@ -99,7 +100,7 @@ Each `slice-*` worker edits only its assigned files against the locked seam cont
 
 ### 4. Runtime and independent verification consensus
 
-Leave `slice-*` workers `waiting` and spawn 1 fresh verifier (`verify-1`, `Medium` default or `High` for high-risk paths, or additional `verify-*` workers if the Delegation Matrix calls for split verification) that never edited production code. Run integrated verification combining `verify-*` with the waiting `slice-*` workers:
+Leave `slice-*` workers `waiting` and spawn 1 fresh verifier (`verify-1`, `Standard` by default or `Precision` for high-risk paths, or additional `verify-*` workers if the Delegation Matrix calls for split verification) that never edited production code. Run integrated verification combining `verify-*` with the waiting `slice-*` workers:
 
 - **`verify-*` workers.** Run the agreed integrated build, typecheck, existing tests, and live runtime checks across slice boundaries, probing edge cases, error paths, and state transitions. Audit the full `git diff`, `git status`, and runtime check output against task scope, `.agents/AGENTS.md`, behavioral contracts, redundant logic, stray files, and dead code.
 - **`slice-*` workers.** Check the integrated `git diff` at their touched cross-slice seams to verify callers, types, and contracts match the locked seam contracts.
@@ -133,11 +134,11 @@ Spawn Stage 3 split workers per the Delegation Matrix. Inside every split, enfor
 
 ### Stage 4: Synthesis or roadmap generation
 
-Use at most 2 fresh `High` synthesis agents reading only the Stage 3 `[Agreed]` audit files, cross-split boundary map, and `.agents/AGENTS.md` to write the consolidated roadmap or synthesis document with dependency order, coverage ledger mapping every `[Agreed]` finding, locked contracts, and runnable verification commands per execution unit. Do not invent un-audited filler items or silently alter Stage 3 consensus decisions.
+Use at most 2 fresh `Precision` synthesis agents reading only the Stage 3 `[Agreed]` audit files, cross-split boundary map, and `.agents/AGENTS.md` to write the consolidated roadmap or synthesis document with dependency order, coverage ledger mapping every `[Agreed]` finding, locked contracts, and runnable verification commands per execution unit. Do not invent un-audited filler items or silently alter Stage 3 consensus decisions.
 
 ### Stage 5: Final item-by-item verification
 
-Do not let Stage 4 grade its own output alone. Combine 1 fresh `High` Final Auditor with the waiting Stage 3 split workers:
+Do not let Stage 4 grade its own output alone. Combine 1 fresh `Precision` Final Auditor with the waiting Stage 3 split workers:
 
 - **Stage 3 split workers.** Inspect every roadmap or synthesis item touching their split against live files: exact `file:line` references, symbol names, faithful capture of the Stage 3 consensus fix, and no missed callers.
 - **Fresh Final Auditor.** Verify 100% in-scope file coverage, 100% mapping of Stage 3 `[Agreed]` findings, zero un-audited filler items, sound execution-unit dependency order, disjoint files across parallel units, runnable verification commands, and compliance with repository writing guidelines across all generated markdown files.
