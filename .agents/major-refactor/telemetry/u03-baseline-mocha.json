@@ -1,0 +1,6 @@
+{
+  "failed": 0,
+  "passed": 308,
+  "duration_ms": 8660,
+  "command": "npm run mocha"
+}

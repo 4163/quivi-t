@@ -1,0 +1,12 @@
+{
+  "fixture_cleanup": {
+    "downloads_zip_absent": true,
+    "temp_fixture_absent": true
+  },
+  "fixture_preflight": "Downloads/zip.zip and fixed Explorer temp fixture absent",
+  "failed": 0,
+  "passed": 4,
+  "driver_version": "159.0.4402.72",
+  "duration_ms": 22715,
+  "command": "npm run e2e -- --spec e2e/specs/07-os-integration.e2e.js"
+}

@@ -189,7 +189,7 @@ Owners: S09 with S10, S11, S08, S01, S03, S04, S06, S07.
 | `config-changed` | `commands/watchers.rs:177` | `()` |
 | `manhwa-max-width` | `commands/animation.rs:103,116` | `{ container, max_width, done? }` |
 | `container-dimensions` | `commands/animation.rs:342` | `{ container, entries, done? }` |
-| `library-relocated` | `commands/library.rs:795` | `{ oldPath, newPath, ... }` |
+| `library-relocated` | `commands/library.rs:787-791` | `{ oldPath, libraryPath }` |
 | `quivit-download-threshold` | `commands/network.rs:378` | `{ requestId, queueGeneration }` |
 | `quivit-drop` | `platform/drop.rs:150` | `emit_to("main", "quivit-drop", DropEvent { phase, dropId, message })` |
 

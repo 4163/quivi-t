@@ -199,23 +199,32 @@ Depends on: `U01`, `U02`. Parallel with: None.
 
 ### Telemetry A additions
 
-- Migrate all 22 inline `#[cfg(test)]` tests (`directory` 5, `library` 1, `network` 16) into `src-tauri/src/tests/{directory_tests,library_tests,network_tests}.rs` via `#[path]` using isolated RAII temp dirs and deterministic in-repo fixtures (removing CWD, live-config, and `opencode/kmanga-page1.jpg` dependencies).
-- Expand `directory_tests` (`has_gallery_sidecar`, `get_path_kind`, `find_directory_metadata` priority, minimal `read_gallery_metadata`, placeholder traversal rejection), `library_tests` (lock contention, retired-path rejection, `remap_path` casing and `|` archive entries, capture dedup/conflict, reparse rejection), and `network_tests` (scoped `DownloadCancelFlag`, fetch size caps, 1600x2182 descramble timing baseline).
-- Add `src-tauri/src/tests/image_import_tests.rs` (headers, SVG limits, DIB V3/V4/V5 bitfields, dimensions, `PreparedImage.hash`) and `src-tauri/src/tests/drop_tests.rs` (`parse_local_path`, `commands::drop` `workspace_only` + retryable publish, `Capture::drop`, `Registry` lease/cancel/timeout).
-- Expand `temp_archive_tests.rs` (`WinZip`/`PeaZip` matching, `WindowsExplorer` filename pre-filter, `scan_folder_archives` dir dedup, `resolve_temp_origin_with_cache`, explicit fixture assertion).
+- Add out-of-line tests through additive `#[cfg(test)]` mounts. Keep the 22 inline tests for migration in Pass B items `#U03-03`, `#U03-06`, and `#U03-09`. New filesystem fixtures use nonce directories with RAII cleanup. Config-dependent scenarios run in isolated child processes.
+- Cover current directory listing, gallery parsing, metadata priority, file kinds, text I/O, write guards and robust deletion. Library tests cover lock contention, retired paths, remapping, staging, capture dedup/conflicts and reparse rejection. Network tests cover header bounds, extractor cache behavior, image signatures and tile descrambling.
+- Cover image headers, SVG limits, DIB bitfields, dimensions and content-derived filenames. Cover drop local paths, payload serialization, registry leases/cancel/timeout, capture cleanup, real allocated `HGLOBAL` and in-memory COM stream staging. Registry tests inject pending state. Native OLE delivery remains unobserved.
+- Cover WinZip/PeaZip matching, archive candidate deduplication, current Explorer matcher behavior and non-temp resolver rejection. Require the archive fixtures to exist.
+- Add future assertions with their owning Pass B items. These include sidecar population and placeholder traversal rejection, scoped cancellation and fetch caps, `PreparedImage.hash`, command-level drop window guards/retry, lock-free SVG reads, idle watchdog blocking, zero-copy staging, Explorer discovery pre-filtering and folder-scan deduplication.
+
+### Baseline observations
+
+The eight commands pass. Cargo reports 259 passes and Mocha reports 308. Desktop suites report 3, 4, 4, 4 and 1 passes in command order. `sample-navigation` reports 5 steps, 0 blackout frames, 0 anomalies and 1 jank frame. Its baseline artifact is the unmodified diagnostic report.
+
+The first startup attempt failed before any test ran. Installed EdgeDriver 154 did not match WebView2 159.0.4402.72, and the runner's automatic extraction failed in Windows PowerShell. The passing desktop and diagnostic runs use a session-only PATH entry for Microsoft-signed EdgeDriver 159.0.4402.72 extracted from the runner's official downloaded ZIP. Every debug build succeeds. Automatic download errors and mock-store cleanup warnings persist in runner output.
+
+The original optional `tile_descramble_fixture_if_present` test returns early because `%TEMP%/opencode/kmanga-page1.jpg` is absent. The generated PNG and JPEG tests execute. The 1600x2182 timing command and its three measured iterations are recorded in `u03-baseline-cargo.json`. No production performance improvement is measured in Pass A.
 
 ### Comparison table
 
 | Metric or invariant | Baseline (Telemetry A) | Post (Telemetry B) | Pass criterion | Verdict |
 |---|---|---|---|---|
-| Cargo tests (`directory`, `library`, `network`, `image_import`, `drop`, `temp_archive`) | Pending (39 pre-existing) | Pending | 100% pass; 0 inline `#[cfg(test)]` in S10 files; `temp_archive_tests` mounted in `platform/temp_archive/mod.rs` | Pending |
-| `read_directory_impl` `input_path` stats and `quivit_config.json` reads | 3 stats + 1 disk config read per call | Pending | 1 `fs::metadata` call; 0 disk config reads on cached `configured_library_dir`; populates `has_gallery_sidecar` | Pending |
-| `find_directory_metadata` directory scan allocations | Full `Vec<DirEntry>` + up to 6 scans | Pending | O(1) candidate probe (or single pass), 0 `Vec<DirEntry>` alloc | Pending |
-| `download_to_file` per-32 KiB-chunk lock stats and staging copy | ~640 stats per 10 MiB + cross-volume `EXDEV` copy | Pending | 0 per-chunk lock stats; same-volume `.tmp` staging; scoped `cancel_scope` isolates raw downloads | Pending |
-| `apply_tile_descramble` on 1600x2182 fixture | 2x RAM clone + per-tile alloc (Pending ms) | Pending | `>= 2x` speedup; 0 full-image clone; 0 per-tile heap alloc; pixel-identical output | Pending |
-| `platform/drop` lock contention and watchdog idle wakeups | Lock held across 8 MiB `svg_text`; 1 Hz forever loop | Pending | 0 mutex hold during `svg_text`; `Condvar` 0 idle wakeups and clean `shutdown()` exit; zero-copy `HGLOBAL` stream | Pending |
-| `platform/temp_archive` UIA spawns, WindowStation mutation, and folder scan dedup | `SetProcessWindowStation` mutation; UIA per window for all engines; up to 10x dir rescans | Pending | 0 `SetProcessWindowStation` calls; 0 UIA spawns for non-7z engines; 0 duplicate folder scans; no `tauri::State` in `platform/` | Pending |
-| Live E2E parity across all 23 active S10 IPCs and 3 Rust-to-JS events | Pending | Pending | 100% pass across `01`, `02`, `05`, `07`, `08`; `quivit-drop` targets `"main"` and Recycle Bin fallback intact | Pending |
+| Cargo tests (`directory`, `library`, `network`, `image_import`, `drop`, `temp_archive`) | 259 passed overall. S10 has 93 registered passes, 39 existing + 54 added. One original optional external-fixture test returns early. No ignored tests | Pending | 100% pass; 0 inline `#[cfg(test)]` in S10 files; `temp_archive_tests` mounted in `platform/temp_archive/mod.rs` | Pending |
+| `read_directory_impl` `input_path` stats and `quivit_config.json` reads | Up to 3 explicit input-path probes by source inspection. Warm config lookups already cached, covered by `config_tests::test_library_config_cache_hits_and_invalidates`. Syscall counts uninstrumented | Pending | 1 `fs::metadata` call; 0 disk config reads on cached `configured_library_dir`; populates `has_gallery_sidecar` | Pending |
+| `find_directory_metadata` directory scan allocations | Source inspection: full `Vec<DirEntry>` + up to 6 scans. Allocations unmeasured | Pending | O(1) candidate probe (or single pass), 0 `Vec<DirEntry>` alloc | Pending |
+| `download_to_file` per-32 KiB-chunk lock stats and staging copy | Source estimate: ~640 stats per 10 MiB + cross-volume `EXDEV` copy. Runtime counts unmeasured | Pending | 0 per-chunk lock stats; same-volume `.tmp` staging; scoped `cancel_scope` isolates raw downloads | Pending |
+| `apply_tile_descramble` on 1600x2182 fixture | Debug PNG, 3 iterations: median 2000.917 ms, min 1946.363, max 2163.286. Independent expected pixels match. Includes decode/encode and I/O. Excludes fixture save. Source retains full-image clone and per-tile crops. Allocations unmeasured | Pending | `>= 2x` speedup; 0 full-image clone; 0 per-tile heap alloc; pixel-identical output | Pending |
+| `platform/drop` lock contention and watchdog idle wakeups | Source inspection: lock held across up to 8 MiB `svg_text` read and 1 Hz forever loop. Contention and wakeups unmeasured | Pending | 0 mutex hold during `svg_text`; `Condvar` 0 idle wakeups and clean `shutdown()` exit; zero-copy `HGLOBAL` stream | Pending |
+| `platform/temp_archive` UIA spawns, WindowStation mutation, and folder scan dedup | Source inspection: `SetProcessWindowStation` mutation and UIA per window for all engines. Audit estimates up to 10x dir rescans. Runtime counts unmeasured | Pending | 0 `SetProcessWindowStation` calls; 0 UIA spawns for non-7z engines; 0 duplicate folder scans; no `tauri::State` in `platform/` | Pending |
+| Live E2E parity across all 23 active S10 IPCs and 3 Rust-to-JS events | 16 tests pass across `01`, `02`, `05`, `07`, `08`. Coverage does not exercise every IPC/event. `08` mocks extractor/HTML fetch, download and image magic. Real downloads, relocation events, detached native drop and Recycle Bin fallback remain unobserved | Pending | 100% pass across `01`, `02`, `05`, `07`, `08`; `quivit-drop` targets `"main"` and Recycle Bin fallback intact | Pending |
 
 ---
 

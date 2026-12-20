@@ -1,0 +1,14 @@
+{
+  "environment": "Session-only PATH points to official driver extracted from runner-downloaded ZIP",
+  "failed": 0,
+  "command": "npm run e2e -- --spec e2e/specs/01-startup.e2e.js",
+  "duration_ms": 25192,
+  "passed": 3,
+  "initial_attempt": {
+    "error": "Installed EdgeDriver 154 mismatched WebView2 159; auto extraction failed in Windows PowerShell",
+    "duration_ms": 66237,
+    "failed": 1,
+    "tests_executed": 0
+  },
+  "driver_version": "159.0.4402.72"
+}

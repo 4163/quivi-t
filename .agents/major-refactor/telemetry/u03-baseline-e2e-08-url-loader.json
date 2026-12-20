@@ -1,0 +1,13 @@
+{
+  "driver_version": "159.0.4402.72",
+  "duration_ms": 20583,
+  "command": "npm run e2e -- --spec e2e/specs/08-url-loader.e2e.js",
+  "mocked": [
+    "fetch_extractor_text",
+    "fetch_text for fixture URL",
+    "download_to_file uses write_text_file",
+    "verify_image_magic"
+  ],
+  "passed": 1,
+  "failed": 0
+}

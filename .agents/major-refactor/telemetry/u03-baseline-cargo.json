@@ -1,0 +1,30 @@
+{
+  "failed": 0,
+  "ignored": 0,
+  "passed": 259,
+  "duration_ms": 14896,
+  "command": "cargo test --manifest-path src-tauri/Cargo.toml",
+  "s10_tests": {
+    "added": 54,
+    "passed": 93,
+    "pre_existing": 39
+  },
+  "descramble_timing": {
+    "width": 1600,
+    "height": 2182,
+    "command": "cargo test --manifest-path src-tauri/Cargo.toml --lib network_tests::descramble_generated_1600x2182_timing_and_pixel_parity -- --nocapture",
+    "passed": 1,
+    "max_ms": 2163.286,
+    "pixel_parity": true,
+    "iterations": 3,
+    "failed": 0,
+    "duration_ms": 40248,
+    "median_ms": 2000.917,
+    "format": "png",
+    "min_ms": 1946.363,
+    "profile": "debug",
+    "excludes": "fixture save, expected-pixel generation",
+    "includes": "decode, permutation, encoding, filesystem I/O"
+  },
+  "optional_fixture_noop": "Existing network::tests::tile_descramble_fixture_if_present returned early because TEMP/opencode/kmanga-page1.jpg is absent. New generated PNG/JPEG tests execute independently."
+}
