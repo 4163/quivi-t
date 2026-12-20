@@ -10,6 +10,10 @@ pub mod protocol;
 pub mod utils;
 pub mod windows;
 
+#[cfg(test)]
+#[path = "tests/fs_fixtures.rs"]
+mod fs_fixtures;
+
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{Emitter, Manager};

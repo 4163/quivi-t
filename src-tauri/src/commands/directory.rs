@@ -568,6 +568,10 @@ pub fn find_directory_metadata(dir_path: String) -> Result<Option<DirectoryMetad
 }
 
 #[cfg(test)]
+#[path = "../tests/directory_tests.rs"]
+mod directory_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

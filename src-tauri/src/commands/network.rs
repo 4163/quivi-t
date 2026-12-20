@@ -565,6 +565,10 @@ fn apply_tile_descramble(path: &std::path::Path, desc: &TileDescramble) -> Resul
 }
 
 #[cfg(test)]
+#[path = "../tests/network_tests.rs"]
+mod network_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

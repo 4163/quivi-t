@@ -820,6 +820,10 @@ pub async fn move_library(
 }
 
 #[cfg(test)]
+#[path = "../tests/library_tests.rs"]
+mod library_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

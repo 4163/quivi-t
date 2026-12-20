@@ -280,3 +280,7 @@ fn bmp_header_from_dib(bytes: &[u8], size: usize) -> Result<[u8; BMP_HEADER_BYTE
     header[10..14].copy_from_slice(&((offset + BMP_HEADER_BYTES) as u32).to_le_bytes());
     Ok(header)
 }
+
+#[cfg(test)]
+#[path = "tests/image_import_tests.rs"]
+mod image_import_tests;

@@ -832,3 +832,7 @@ fn receive(
     }
     Err("The browser did not provide image content or a supported URL".into())
 }
+
+#[cfg(test)]
+#[path = "../tests/drop_tests.rs"]
+mod drop_tests;
