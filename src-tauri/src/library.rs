@@ -10,7 +10,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
 
 const LIBRARY_MOVE_LOCK_FILE: &str = ".quivit-library-move.lock";
 const CONFIG_MOVE_LOCK_FILE: &str = "quivit-library-move.lock";
@@ -977,12 +976,15 @@ fn remove_old_library_with_backoff(source: &Path) -> std::io::Result<()> {
 }
 
 pub(crate) fn move_library(
-    app_handle: AppHandle,
+    roaming_dir: &Path,
     mut config: AppConfig,
     destination: String,
+    validate_watch: impl FnOnce(&Path) -> Result<(), String>,
+    cancel_downloads: impl FnOnce(),
+    rebind_watcher: impl FnOnce() -> Result<(), String>,
+    emit_relocated: impl FnOnce(&str, &str),
 ) -> Result<LibraryMoveResult, String> {
-    let roaming_path = crate::commands::config::roaming_dir_path(&app_handle);
-    let current = config::load_config(&roaming_path);
+    let current = config::load_config(roaming_dir);
     if current.portable_mode != config.portable_mode {
         return Err("Apply the config storage mode change before moving the Library.".into());
     }
@@ -1020,12 +1022,10 @@ pub(crate) fn move_library(
     let destination = fs::canonicalize(&selected_destination)
         .map_err(|err| format!("Failed to resolve Library destination: {err}"))?;
     ensure_empty_writable_destination(&source, &destination)?;
-    crate::commands::watchers::validate_library_watch_path(&destination)?;
+    validate_watch(&destination)?;
 
     let mut lock = LibraryMoveLock::acquire(&source, &destination)?;
-    app_handle
-        .state::<crate::network::DownloadCancelFlag>()
-        .cancel_all();
+    cancel_downloads();
 
     let operation_id = format!(
         "{}-{}",
@@ -1067,7 +1067,7 @@ pub(crate) fn move_library(
     }
     remap_library_paths(&mut config, &source, &destination);
     retain_retired_library_path(&mut config, &current, &source, &destination);
-    if let Err(err) = config::save_config_unchecked(&roaming_path, config) {
+    if let Err(err) = config::save_config_unchecked(roaming_dir, config) {
         let _ = clear_owned_tree(&destination, &operation_id);
         let _ = fs::create_dir(&destination);
         return Err(format!(
@@ -1075,15 +1075,10 @@ pub(crate) fn move_library(
         ));
     }
 
-    let watcher_warning =
-        crate::commands::watchers::rebind_library_watcher(app_handle.clone()).err();
-    let _ = app_handle.emit(
-        "library-relocated",
-        serde_json::json!({
-            "oldPath": config::display_path(&source),
-            "libraryPath": config::display_path(&destination),
-        }),
-    );
+    let old_path = config::display_path(&source);
+    let library_path = config::display_path(&destination);
+    let watcher_warning = rebind_watcher().err();
+    emit_relocated(&old_path, &library_path);
 
     let cleanup_warning = remove_old_library_with_backoff(&source)
         .err()
@@ -1094,8 +1089,8 @@ pub(crate) fn move_library(
     let _ = fs::remove_file(staging_marker_path(&destination, &operation_id));
 
     Ok(LibraryMoveResult {
-        old_path: config::display_path(&source),
-        library_path: config::display_path(&destination),
+        old_path,
+        library_path,
         cleanup_warning,
         watcher_warning,
     })

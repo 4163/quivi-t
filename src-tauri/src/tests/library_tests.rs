@@ -432,3 +432,192 @@ fn remove_old_library_with_backoff_removes_existing_and_ignores_missing() {
     assert!(!folder.exists());
     remove_old_library_with_backoff(&folder).unwrap();
 }
+
+#[test]
+fn move_library_relocates_files_updates_config_and_invokes_hooks() {
+    if !in_config_subprocess("QUIVIT_LIBRARY_MOVE_HAPPY_CHILD", |root| {
+        let source = root.join("Source");
+        let misc = source.join("Misc");
+        serde_json::json!({
+            "frontend_data": {
+                "library_path": source,
+                "last_opened_path": misc,
+                "favorites": {
+                    "loadouts": [{
+                        "items": [{ "path": misc.join("page.png"), "name": "page" }]
+                    }]
+                },
+                "directory_sort": {
+                    misc.to_string_lossy().into_owned(): { "col": "name" }
+                }
+            }
+        })
+    }) {
+        return;
+    }
+
+    let base = config::override_config_dir().unwrap();
+    let source = config::configured_library_dir().unwrap();
+    let destination = base.join("Destination");
+    fs::create_dir_all(source.join("Misc")).unwrap();
+    fs::write(source.join("Misc/page.png"), b"hello").unwrap();
+    fs::create_dir(&destination).unwrap();
+    let expected_source = config::display_path(&fs::canonicalize(&source).unwrap());
+    let expected_dest = config::display_path(&fs::canonicalize(&destination).unwrap());
+
+    let current = config::load_config(&base);
+    let events = std::cell::RefCell::new(Vec::new());
+    let emitted = std::cell::RefCell::new(None);
+    let result = move_library(
+        &base,
+        current,
+        destination.to_string_lossy().into_owned(),
+        |path| {
+            assert!(same_path(path, &destination));
+            events.borrow_mut().push("validate");
+            Ok(())
+        },
+        || events.borrow_mut().push("cancel"),
+        || {
+            events.borrow_mut().push("rebind");
+            Ok(())
+        },
+        |old_path, new_path| {
+            events.borrow_mut().push("emit");
+            *emitted.borrow_mut() = Some((old_path.to_string(), new_path.to_string()));
+        },
+    )
+    .unwrap();
+
+    assert_eq!(result.old_path, expected_source);
+    assert_eq!(result.library_path, expected_dest);
+    assert!(result.cleanup_warning.is_none());
+    assert!(result.watcher_warning.is_none());
+    assert_eq!(
+        *events.borrow(),
+        vec!["validate", "cancel", "rebind", "emit"]
+    );
+    assert_eq!(
+        *emitted.borrow(),
+        Some((expected_source.clone(), expected_dest.clone()))
+    );
+    assert_eq!(fs::read(destination.join("Misc/page.png")).unwrap(), b"hello");
+    assert!(!source.exists());
+    assert!(!library_move_in_progress().unwrap());
+
+    assert!(same_path(&config::configured_library_dir().unwrap(), &destination));
+    assert!(config::retired_library_paths()
+        .iter()
+        .any(|path| same_path(path, &source)));
+
+    let persisted = config::load_config(&base);
+    let expected_misc = config::display_path(&destination.join("Misc"));
+    let expected_page = config::display_path(&destination.join("Misc/page.png"));
+    assert_eq!(persisted.frontend_data[LIBRARY_PATH_KEY], expected_dest);
+    assert_eq!(persisted.frontend_data["last_opened_path"], expected_misc);
+    assert_eq!(
+        persisted.frontend_data["favorites"]["loadouts"][0]["items"][0]["path"],
+        expected_page
+    );
+    assert_eq!(
+        persisted.frontend_data["directory_sort"][&expected_misc]["col"],
+        "name"
+    );
+}
+
+#[test]
+fn move_library_validate_watch_failure_aborts_without_side_effects() {
+    if !in_config_subprocess("QUIVIT_LIBRARY_MOVE_VALIDATE_FAIL_CHILD", |root| {
+        serde_json::json!({
+            "frontend_data": {
+                "library_path": root.join("Source")
+            }
+        })
+    }) {
+        return;
+    }
+
+    let base = config::override_config_dir().unwrap();
+    let source = config::configured_library_dir().unwrap();
+    let destination = base.join("Destination");
+    fs::create_dir_all(source.join("Misc")).unwrap();
+    fs::write(source.join("Misc/page.png"), b"keep").unwrap();
+    fs::create_dir(&destination).unwrap();
+
+    let current = config::load_config(&base);
+    let hook_called = std::cell::Cell::new(false);
+    let err = move_library(
+        &base,
+        current,
+        destination.to_string_lossy().into_owned(),
+        |_| Err("watch rejected".into()),
+        || hook_called.set(true),
+        || {
+            hook_called.set(true);
+            Ok(())
+        },
+        |_, _| hook_called.set(true),
+    )
+    .unwrap_err();
+
+    assert_eq!(err, "watch rejected");
+    assert!(!hook_called.get());
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+    assert_eq!(fs::read(source.join("Misc/page.png")).unwrap(), b"keep");
+    assert!(same_path(&config::configured_library_dir().unwrap(), &source));
+    assert!(!library_move_in_progress().unwrap());
+}
+
+#[test]
+fn move_library_rolls_back_destination_when_config_save_fails() {
+    if !in_config_subprocess("QUIVIT_LIBRARY_MOVE_SAVE_FAIL_CHILD", |root| {
+        serde_json::json!({
+            "frontend_data": {
+                "library_path": root.join("Source")
+            }
+        })
+    }) {
+        return;
+    }
+
+    let base = config::override_config_dir().unwrap();
+    let source = config::configured_library_dir().unwrap();
+    let destination = base.join("Destination");
+    fs::create_dir_all(source.join("Misc")).unwrap();
+    fs::write(source.join("Misc/page.png"), b"keep").unwrap();
+    fs::create_dir(&destination).unwrap();
+    // Force write_split_config's first atomic_write (quivit_state.tmp) to fail
+    // without touching quivit_config.json or any live roaming config.
+    fs::create_dir(base.join("quivit_state.tmp")).unwrap();
+
+    let current = config::load_config(&base);
+    let cancelled = std::cell::Cell::new(false);
+    let post_save_called = std::cell::Cell::new(false);
+    let err = move_library(
+        &base,
+        current,
+        destination.to_string_lossy().into_owned(),
+        |_| Ok(()),
+        || cancelled.set(true),
+        || {
+            post_save_called.set(true);
+            Ok(())
+        },
+        |_, _| post_save_called.set(true),
+    )
+    .unwrap_err();
+
+    assert!(err.contains("settings were not updated"), "{err}");
+    assert!(cancelled.get());
+    assert!(!post_save_called.get());
+    assert!(destination.is_dir());
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+    assert_eq!(fs::read(source.join("Misc/page.png")).unwrap(), b"keep");
+    assert!(same_path(&config::configured_library_dir().unwrap(), &source));
+    assert!(!library_move_in_progress().unwrap());
+    let persisted = config::load_config(&base);
+    assert!(same_path(
+        Path::new(persisted.frontend_data[LIBRARY_PATH_KEY].as_str().unwrap()),
+        &source
+    ));
+}

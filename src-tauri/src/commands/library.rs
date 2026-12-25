@@ -1,6 +1,6 @@
 use crate::config::{self, AppConfig};
 use crate::models::LibraryMoveResult;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter, Manager};
 
 #[tauri::command]
 pub fn get_library_dir() -> Result<String, String> {
@@ -27,7 +27,28 @@ pub async fn move_library(
     destination: String,
 ) -> Result<LibraryMoveResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::library::move_library(app_handle, config, destination)
+        let roaming_dir = crate::commands::config::roaming_dir_path(&app_handle);
+        crate::library::move_library(
+            &roaming_dir,
+            config,
+            destination,
+            crate::commands::watchers::validate_library_watch_path,
+            || {
+                app_handle
+                    .state::<crate::network::DownloadCancelFlag>()
+                    .cancel_all();
+            },
+            || crate::commands::watchers::rebind_library_watcher(app_handle.clone()),
+            |old_path, library_path| {
+                let _ = app_handle.emit(
+                    "library-relocated",
+                    serde_json::json!({
+                        "oldPath": old_path,
+                        "libraryPath": library_path,
+                    }),
+                );
+            },
+        )
     })
     .await
     .map_err(|err| format!("Library relocation worker failed: {err}"))?
