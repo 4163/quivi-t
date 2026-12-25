@@ -1,0 +1,13 @@
+{
+  "command": "npm run e2e -- --agent --spec e2e/specs/07-os-integration.e2e.js",
+  "passed": 4,
+  "failed": 0,
+  "duration_ms": 39626,
+  "driver_version": "159.0.4402.78",
+  "environment": "Post V1-V12 rebuild; de-elevated via --agent with cached official msedgedriver 159.0.4402.78",
+  "fixture_preflight": "Downloads/zip.zip and fixed Explorer temp fixture absent",
+  "fixture_cleanup": {
+    "downloads_zip_absent": true,
+    "temp_fixture_absent": true
+  }
+}

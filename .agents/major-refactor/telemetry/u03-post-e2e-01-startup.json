@@ -1,0 +1,14 @@
+{
+  "command": "npm run e2e -- --spec e2e/specs/01-startup.e2e.js --agent",
+  "passed": 3,
+  "failed": 0,
+  "duration_ms": 27802,
+  "driver_version": "159.0.4402.78",
+  "environment": "De-elevated via --agent; session-only PATH points to cached official msedgedriver 159.0.4402.78",
+  "initial_attempt": {
+    "error": "Elevated shell rejected without --agent; first --agent cold WebView2 start hit 5000ms connectionRetryTimeout before retry collided with single-instance lock",
+    "duration_ms": 64361,
+    "failed": 1,
+    "tests_executed": 0
+  }
+}

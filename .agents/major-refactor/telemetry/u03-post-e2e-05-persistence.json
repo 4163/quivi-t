@@ -1,0 +1,8 @@
+{
+  "command": "npm run e2e -- --spec e2e/specs/05-persistence.e2e.js --agent",
+  "passed": 4,
+  "failed": 0,
+  "duration_ms": 56713,
+  "driver_version": "159.0.4402.78",
+  "environment": "Post slice-1 rebuild; de-elevated via --agent with cached official msedgedriver 159.0.4402.78"
+}

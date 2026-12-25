@@ -1,0 +1,1484 @@
+{
+  "scenario": "sample-navigation",
+  "timestamp": "2026-12-25T10:31:22.003Z",
+  "totalBlackoutFrames": 0,
+  "totalAnomalies": 0,
+  "totalJankFrames": 2,
+  "steps": [
+    {
+      "actionId": "cmd-next",
+      "anomalies": [],
+      "anomalyCount": 0,
+      "blackoutDetails": [],
+      "blackoutFrameCount": 0,
+      "durationMs": 283,
+      "events": [
+        {
+          "data": {
+            "mountedSlotCount": 0,
+            "spacerBottom": 0,
+            "spacerTop": 0,
+            "ty": 0,
+            "zoomScale": 1
+          },
+          "event": "strip-metrics",
+          "source": "viewer",
+          "t": 0.9
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 9.8
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 9.8
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1202,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 1,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 6.3,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 12.7
+        },
+        {
+          "data": {
+            "delta": 1,
+            "fromIndex": 13,
+            "isSpread": false,
+            "listLength": 18,
+            "spreadEnabled": false,
+            "spreadStep": 1
+          },
+          "event": "navigate-call",
+          "source": "core",
+          "t": 16.9
+        },
+        {
+          "data": {
+            "filename": [
+              "export_1785518878919.png",
+              "gfl-spinner.svg"
+            ],
+            "index": [
+              13,
+              14
+            ],
+            "src": [
+              "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png",
+              "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+            ]
+          },
+          "event": "state-change",
+          "source": "core",
+          "t": 23.3
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 75.3
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 75.3
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 75.4
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 75.4
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 75.4
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": {
+              "sx": "0.5868814729574223",
+              "sy": "0.5868814729574223",
+              "tx": "0px",
+              "ty": "262.84162830840046px"
+            },
+            "bridgeRect": {
+              "h": 1202,
+              "left": 260,
+              "top": 22,
+              "w": 1020
+            },
+            "bridgeVisible": true,
+            "frameCount": 2,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 61.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 80.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": {
+              "sx": "0.5868814729574223",
+              "sy": "0.5868814729574223",
+              "tx": "0px",
+              "ty": "262.84162830840046px"
+            },
+            "bridgeRect": {
+              "h": 1202,
+              "left": 260,
+              "top": 22,
+              "w": 1020
+            },
+            "bridgeVisible": true,
+            "frameCount": 3,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 270.2,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 274.8
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 275.4
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cexport_1785518878919.png"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 275.4
+        }
+      ],
+      "filename": "gfl-spinner.svg",
+      "frameCount": 3,
+      "jankFrameCount": 2,
+      "stepIndex": 1
+    },
+    {
+      "actionId": "cmd-next",
+      "anomalies": [],
+      "anomalyCount": 0,
+      "blackoutDetails": [],
+      "blackoutFrameCount": 0,
+      "durationMs": 316,
+      "events": [
+        {
+          "data": {
+            "mountedSlotCount": 0,
+            "spacerBottom": 0,
+            "spacerTop": 0,
+            "ty": 0,
+            "zoomScale": 1
+          },
+          "event": "strip-metrics",
+          "source": "viewer",
+          "t": 0.1
+        },
+        {
+          "data": {
+            "delta": 1,
+            "fromIndex": 14,
+            "isSpread": false,
+            "listLength": 18,
+            "spreadEnabled": false,
+            "spreadStep": 1
+          },
+          "event": "navigate-call",
+          "source": "core",
+          "t": 8
+        },
+        {
+          "data": {
+            "filename": [
+              "gfl-spinner.svg",
+              "koi.svg"
+            ],
+            "index": [
+              14,
+              15
+            ],
+            "src": [
+              "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg",
+              "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+            ]
+          },
+          "event": "state-change",
+          "source": "core",
+          "t": 12.2
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": null
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 12.2
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": null
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 12.2
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": null
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 12.2
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 90
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 90
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 90
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 90
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 90
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": {
+              "sx": "3.984375",
+              "sy": "3.984375",
+              "tx": "0px",
+              "ty": "173.8671875px"
+            },
+            "bridgeRect": {
+              "h": 1022,
+              "left": 259,
+              "top": 23,
+              "w": 1022
+            },
+            "bridgeVisible": true,
+            "frameCount": 1,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 113.1,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 118.4
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": {
+              "sx": "3.984375",
+              "sy": "3.984375",
+              "tx": "0px",
+              "ty": "173.8671875px"
+            },
+            "bridgeRect": {
+              "h": 1022,
+              "left": 259,
+              "top": 23,
+              "w": 1022
+            },
+            "bridgeVisible": true,
+            "frameCount": 2,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 127.1,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 127.9
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 128.1
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 128.1
+        }
+      ],
+      "filename": "koi.svg",
+      "frameCount": 2,
+      "jankFrameCount": 0,
+      "stepIndex": 2
+    },
+    {
+      "actionId": "cmd-fit-width",
+      "anomalies": [],
+      "anomalyCount": 0,
+      "blackoutDetails": [],
+      "blackoutFrameCount": 0,
+      "durationMs": 321,
+      "events": [
+        {
+          "data": {
+            "mountedSlotCount": 0,
+            "spacerBottom": 0,
+            "spacerTop": 0,
+            "ty": 0,
+            "zoomScale": 1
+          },
+          "event": "strip-metrics",
+          "source": "viewer",
+          "t": 0.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 1,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": -10.6,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 2,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 0.4,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 1.7
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 3,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 14.3,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 15.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 4,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 28.2,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 28.9
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 5,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 42.2,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 45.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 6,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 56,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 57.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 7,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 69.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 70.6
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 8,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 83.8,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 84.6
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 9,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 97.7,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 98.3
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 10,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 111.5,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 112.3
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 11,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 125.5,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 126.6
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 12,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 139.4,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 140.2
+        }
+      ],
+      "filename": "koi.svg",
+      "frameCount": 24,
+      "jankFrameCount": 0,
+      "stepIndex": 3
+    },
+    {
+      "actionId": "cmd-prev",
+      "anomalies": [],
+      "anomalyCount": 0,
+      "blackoutDetails": [],
+      "blackoutFrameCount": 0,
+      "durationMs": 288,
+      "events": [
+        {
+          "data": {
+            "mountedSlotCount": 0,
+            "spacerBottom": 0,
+            "spacerTop": 0,
+            "ty": 0,
+            "zoomScale": 1
+          },
+          "event": "strip-metrics",
+          "source": "viewer",
+          "t": 0.1
+        },
+        {
+          "data": {
+            "delta": -1,
+            "fromIndex": 15,
+            "isSpread": false,
+            "listLength": 18,
+            "spreadEnabled": false,
+            "spreadStep": 1
+          },
+          "event": "navigate-call",
+          "source": "core",
+          "t": 7
+        },
+        {
+          "data": {
+            "filename": [
+              "koi.svg",
+              "gfl-spinner.svg"
+            ],
+            "index": [
+              15,
+              14
+            ],
+            "spreadStep": [
+              1,
+              2
+            ],
+            "src": [
+              "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg",
+              "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg"
+            ]
+          },
+          "event": "state-change",
+          "source": "core",
+          "t": 11.1
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": null
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 11.3
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": null
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 11.3
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": null
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 11.3
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1360,
+              "w": 1020
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 1,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 8.8,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 14.4
+        },
+        {
+          "data": {
+            "spreadStep": [
+              2,
+              1
+            ]
+          },
+          "event": "state-change",
+          "source": "core",
+          "t": 18.6
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 19
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 19
+        },
+        {
+          "data": {
+            "role": "bridge",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 19
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg?_reset=1798194681434"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 19
+        },
+        {
+          "data": {
+            "role": "active",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Cgfl-spinner.svg?_reset=1798194681434"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 19
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": {
+              "sx": "1.02",
+              "sy": "1.02",
+              "tx": "0px",
+              "ty": "341.70500000000004px"
+            },
+            "bridgeRect": {
+              "h": 1360,
+              "left": 260,
+              "top": 22,
+              "w": 1020
+            },
+            "bridgeVisible": true,
+            "frameCount": 2,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 19.8,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 23.3
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": {
+              "sx": "1.02",
+              "sy": "1.02",
+              "tx": "0px",
+              "ty": "341.70500000000004px"
+            },
+            "bridgeRect": {
+              "h": 1360,
+              "left": 260,
+              "top": 22,
+              "w": 1020
+            },
+            "bridgeVisible": true,
+            "frameCount": 3,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 33.8,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 34.4
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 34.5
+        },
+        {
+          "data": {
+            "role": "idle",
+            "src": "http://asset.localhost/D%3A%5CProjects%5CQuiviT%5Ctest-files%5Ckoi.svg"
+          },
+          "event": "img-role-change",
+          "source": "viewer",
+          "t": 34.5
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 4,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 47.7,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 48.5
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 5,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 61.5,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 62.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 6,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 75.4,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 75.9
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 7,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 89.3,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 90
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 8,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 103.3,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 103.9
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 9,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 117.2,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 117.6
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 10,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 131,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 131.5
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 11,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 144.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 145.6
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 12,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 158.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 159.4
+        }
+      ],
+      "filename": "gfl-spinner.svg",
+      "frameCount": 21,
+      "jankFrameCount": 0,
+      "stepIndex": 4
+    },
+    {
+      "actionId": "cmd-fit-best",
+      "anomalies": [],
+      "anomalyCount": 0,
+      "blackoutDetails": [],
+      "blackoutFrameCount": 0,
+      "durationMs": 277,
+      "events": [
+        {
+          "data": {
+            "mountedSlotCount": 0,
+            "spacerBottom": 0,
+            "spacerTop": 0,
+            "ty": 0,
+            "zoomScale": 1
+          },
+          "event": "strip-metrics",
+          "source": "viewer",
+          "t": 0.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 1022,
+              "w": 1022
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 1,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 2.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 3.4
+        },
+        {
+          "data": {
+            "fitMode": [
+              "width",
+              "window"
+            ]
+          },
+          "event": "state-change",
+          "source": "core",
+          "t": 9.1
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 2,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 16.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 18.7
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 3,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 30.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 31.5
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 4,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 44.8,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 45.2
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 5,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 58.6,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 59
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 6,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 72.6,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 72.9
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 7,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 86.4,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 86.9
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 8,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 100.3,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 100.7
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 9,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 114.2,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 114.9
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 10,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 128,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 137
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 11,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 141.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 142.3
+        },
+        {
+          "data": {
+            "activeImgRect": {
+              "h": 675,
+              "w": 675
+            },
+            "activeImgVisible": true,
+            "anyVisible": true,
+            "bridgeProps": null,
+            "bridgeRect": null,
+            "bridgeVisible": false,
+            "frameCount": 12,
+            "mountedSlots": [],
+            "stripImgRect": null,
+            "stripImgVisible": false,
+            "t": 155.9,
+            "viewportManhwa": false
+          },
+          "event": "frame-detail",
+          "source": "viewer",
+          "t": 156.3
+        }
+      ],
+      "filename": "gfl-spinner.svg",
+      "frameCount": 20,
+      "jankFrameCount": 0,
+      "stepIndex": 5
+    }
+  ]
+}

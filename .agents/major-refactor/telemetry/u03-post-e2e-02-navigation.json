@@ -1,0 +1,7 @@
+{
+  "command": "npm run e2e -- --spec e2e/specs/02-navigation.e2e.js --agent",
+  "passed": 4,
+  "failed": 0,
+  "duration_ms": 26064,
+  "driver_version": "159.0.4402.78"
+}

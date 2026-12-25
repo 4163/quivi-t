@@ -1,0 +1,41 @@
+{
+  "command": "cargo test --manifest-path src-tauri/Cargo.toml",
+  "passed": 276,
+  "failed": 0,
+  "ignored": 0,
+  "duration_ms": 53894,
+  "test_exec_seconds": 7.66,
+  "s10_tests": {
+    "passed": 110,
+    "pre_existing": 39,
+    "added_pass_a": 54,
+    "added_pass_b_and_c": 17,
+    "by_module": {
+      "commands::directory": 10,
+      "library": 16,
+      "network": 23,
+      "image_import": 11,
+      "platform::drop": 19,
+      "platform::temp_archive": 31
+    }
+  },
+  "descramble_timing": {
+    "command": "cargo test --manifest-path src-tauri/Cargo.toml --lib network::network_tests::descramble_generated_1600x2182_timing_and_pixel_parity -- --nocapture",
+    "width": 1600,
+    "height": 2182,
+    "format": "png",
+    "profile": "debug",
+    "passed": 1,
+    "failed": 0,
+    "iterations": 3,
+    "median_ms": 526.490,
+    "min_ms": 517.261,
+    "max_ms": 527.883,
+    "duration_ms": 9302,
+    "pixel_parity": true,
+    "baseline_median_ms": 2000.917,
+    "speedup_vs_baseline": 3.80,
+    "includes": "decode, permutation, encoding, filesystem I/O",
+    "excludes": "fixture save, expected-pixel generation"
+  }
+}
