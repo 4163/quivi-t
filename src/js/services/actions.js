@@ -7,20 +7,22 @@ import { WORKSPACE_SURFACES, WORKSPACE_POSITIONS, workspacePositionLabel } from 
 import { GITHUB_REPO_URL } from './appVersion.js';
 
 function navigationOwner(ctx, payload) {
-  return !payload?.fileList && (ctx.isFavoritesFocused?.() || ctx.isLibraryFocused?.()) ? 'window' : 'main';
+  return !(payload?.fileList || payload?.viewport) && (ctx.isFavoritesFocused?.() || ctx.isLibraryFocused?.()) ? 'window' : 'main';
 }
 
 export const ACTION_REGISTRY = [
   // Navigation
   { id: 'cmd-next', label: 'Next Item', defaultBinds: ['Shift+d', 'Shift+ArrowRight', 'Shift+s', 'Shift+ArrowDown'], category: 'Navigation', owner: navigationOwner,
     run: (ctx, payload) => {
-      if (!payload?.fileList && ctx.isFavoritesFocused?.()) ctx.navigateHighlightedFavorite(1);
-      else if (!payload?.fileList && ctx.isLibraryFocused?.()) ctx.navigateHighlightedLibrary(1);
+      if (!(payload?.fileList || payload?.viewport) && ctx.isFavoritesFocused?.()) ctx.navigateHighlightedFavorite(1);
+      else if (!(payload?.fileList || payload?.viewport) && ctx.isLibraryFocused?.()) ctx.navigateHighlightedLibrary(1);
       else if (ctx.Core.getState().manhwaEnabled) {
         if (ctx.pageStrip) {
-          ctx.pageStrip(1);
+          if (payload?.stayInStrip) ctx.pageStrip(1, 1, { stayInStrip: true });
+          else ctx.pageStrip(1);
         } else if (ctx.navigateManhwa) {
-          ctx.navigateManhwa(1);
+          if (payload?.stayInStrip) ctx.navigateManhwa(1, { stayInStrip: true });
+          else ctx.navigateManhwa(1);
         } else {
           ctx.Core.navigate(1);
           (ctx.alignListItemTop || ctx.centerListItem)?.(ctx.Core.getState().index);
@@ -31,19 +33,27 @@ export const ACTION_REGISTRY = [
   },
   { id: 'cmd-prev', label: 'Previous Item', defaultBinds: ['Shift+a', 'Shift+ArrowLeft', 'Shift+w', 'Shift+ArrowUp'], category: 'Navigation', owner: navigationOwner,
     run: (ctx, payload) => {
-      if (!payload?.fileList && ctx.isFavoritesFocused?.()) ctx.navigateHighlightedFavorite(-1);
-      else if (!payload?.fileList && ctx.isLibraryFocused?.()) ctx.navigateHighlightedLibrary(-1);
+      if (!(payload?.fileList || payload?.viewport) && ctx.isFavoritesFocused?.()) ctx.navigateHighlightedFavorite(-1);
+      else if (!(payload?.fileList || payload?.viewport) && ctx.isLibraryFocused?.()) ctx.navigateHighlightedLibrary(-1);
       else if (ctx.Core.getState().manhwaEnabled) {
         if (ctx.pageStrip) {
-          ctx.pageStrip(-1);
+          if (payload?.stayInStrip) ctx.pageStrip(-1, 1, { stayInStrip: true });
+          else ctx.pageStrip(-1);
         } else if (ctx.navigateManhwa) {
-          ctx.navigateManhwa(-1);
+          if (payload?.stayInStrip) ctx.navigateManhwa(-1, { stayInStrip: true });
+          else ctx.navigateManhwa(-1);
         } else {
           ctx.Core.navigate(-1);
           (ctx.alignListItemTop || ctx.centerListItem)?.(ctx.Core.getState().index);
         }
       }
       else ctx.Core.navigate(-1);
+    }
+  },
+  { id: 'cmd-side-click-nav', label: 'Previous / Next (Left / Right Half)', defaultBinds: ['DoubleMiddleClick'], category: 'Navigation', owner: 'main',
+    run: (ctx, payload) => {
+      if (payload?.side === 'left') return ACTION_MAP.get('cmd-prev')?.run(ctx, { viewport: true, stayInStrip: true });
+      if (payload?.side === 'right') return ACTION_MAP.get('cmd-next')?.run(ctx, { viewport: true, stayInStrip: true });
     }
   },
   { id: 'cmd-history-back', label: 'History Back', defaultBinds: ['Alt+a', 'Alt+w', 'Alt+ArrowLeft', 'Alt+ArrowUp', 'MouseBack'], category: 'Navigation',

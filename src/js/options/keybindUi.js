@@ -1,6 +1,8 @@
-import { formatKeysCombo, normalizeCombo, normalizeList } from '../services/keyCombo.js';
+import { DOUBLE_CLICK_COMBOS, DOUBLE_CLICK_MS, formatKeysCombo, normalizeCombo, normalizeList } from '../services/keyCombo.js';
 import {
   CATEGORIES,
+  DOUBLE_MOUSE_CLICK_BINDS,
+  DOUBLE_MOUSE_CLICK_ONLY_ACTIONS,
   SINGLE_INPUT_ACTIONS,
   validateKeybindSafety,
   getConflictColors,
@@ -33,6 +35,7 @@ export function initKeybindUi(containerId, config, showStatus) {
 
     isCapturing = true;
     const singleOnly = SINGLE_INPUT_ACTIONS.has(actionId);
+    const doubleClickOnly = DOUBLE_MOUSE_CLICK_ONLY_ACTIONS.has(actionId);
   
     element.classList.add('capturing');
     element.textContent = 'Listening...';
@@ -43,10 +46,9 @@ export function initKeybindUi(containerId, config, showStatus) {
     let maxButtons = new Set();
     let isFinalizing = false;
 
-    // Double-click gestures: a pure mouse click waits a short window so a rapid
-    // second press on the same button/position can be captured as DoubleClick
-    // or DoubleRightClick instead of a single MouseLeft / MouseRight.
-    const DOUBLE_CLICK_MS = 350;
+    // Double-click gestures: left, middle, or right clicks wait a short window
+    // so a rapid second press on the same button/position can be captured as
+    // DoubleClick, DoubleMiddleClick, or DoubleRightClick.
     let mousePress = null;
     let doubleCombo = null;
     let mouseTimer = null;
@@ -101,12 +103,17 @@ export function initKeybindUi(containerId, config, showStatus) {
             currentBinds.splice(index, 1);
           }
         } else {
-          const candidateBinds = [...currentBinds];
-          candidateBinds[index] = normalizeCombo(finalCombo);
-          if (actionId === MENUBAR_ACTION && !hasUsableMenubarBind(binds, candidateBinds)) {
-            showStatus('Keep one Menu Bar shortcut that does not conflict with another shortcut.');
+          const normalizedCombo = normalizeCombo(finalCombo);
+          if (doubleClickOnly && !DOUBLE_MOUSE_CLICK_BINDS.has(normalizedCombo)) {
+            showStatus('This shortcut only accepts a double left, middle, or right click.');
           } else {
-            currentBinds = candidateBinds;
+            const candidateBinds = [...currentBinds];
+            candidateBinds[index] = normalizedCombo;
+            if (actionId === MENUBAR_ACTION && !hasUsableMenubarBind(binds, candidateBinds)) {
+              showStatus('Keep one Menu Bar shortcut that does not conflict with another shortcut.');
+            } else {
+              currentBinds = candidateBinds;
+            }
           }
         }
         
@@ -123,12 +130,11 @@ export function initKeybindUi(containerId, config, showStatus) {
       window.removeEventListener('mousedown', onMouseDown, true);
       window.removeEventListener('mouseup', onMouseUp, true);
       window.removeEventListener('wheel', onWheel, true);
-      // Keep suppressing the browser context menu until capture ends.
-      // A right-click mousedown followed by contextmenu would otherwise pop the
-      // native menu.
+      // Keep suppressing contextmenu and auxclick until capture ends.
       setTimeout(() => {
         isCapturing = false;
         window.removeEventListener('contextmenu', onContextMenu, true);
+        window.removeEventListener('auxclick', onAuxClick, true);
       }, 100);
     };
   
@@ -162,9 +168,9 @@ export function initKeybindUi(containerId, config, showStatus) {
             clearMouseTimer();
             finish(finalCombo);
           } else if (maxButtons.size > 0 && maxKeys.size === 0
-                     && [...maxButtons].every(b => b === 0 || b === 2)) {
-            // Left/right buttons can become a double-click gesture. Wait the
-            // window. Middle/back/forward have no double state, so commit now.
+                     && [...maxButtons].every(b => DOUBLE_CLICK_COMBOS[b] !== undefined)) {
+            // Left, middle, and right buttons can become a double-click gesture.
+            // Wait the window. Back/forward have no double state, so commit now.
             clearMouseTimer();
             mouseTimer = setTimeout(() => {
               mouseTimer = null;
@@ -221,7 +227,7 @@ export function initKeybindUi(containerId, config, showStatus) {
         updateState();
         return;
       }
-      if (e.button === 0 || e.button === 2) {
+      if (DOUBLE_CLICK_COMBOS[e.button] !== undefined && activeKeys.size === 0) {
         const now = Date.now();
         const isDouble = mousePress && mousePress.button === e.button
           && now - mousePress.time < DOUBLE_CLICK_MS
@@ -229,7 +235,7 @@ export function initKeybindUi(containerId, config, showStatus) {
           && Math.abs(e.clientY - mousePress.y) < 8;
         if (isDouble) {
           clearMouseTimer();
-          doubleCombo = e.button === 0 ? 'DoubleClick' : 'DoubleRightClick';
+          doubleCombo = DOUBLE_CLICK_COMBOS[e.button];
           mousePress = null;
         } else {
           mousePress = { button: e.button, x: e.clientX, y: e.clientY, time: now };
@@ -247,6 +253,11 @@ export function initKeybindUi(containerId, config, showStatus) {
     };
   
     const onContextMenu = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    const onAuxClick = (e) => {
       e.preventDefault();
       e.stopPropagation();
     };
@@ -274,6 +285,7 @@ export function initKeybindUi(containerId, config, showStatus) {
     window.addEventListener('mouseup', onMouseUp, true);
     window.addEventListener('wheel', onWheel, { passive: false, capture: true });
     window.addEventListener('contextmenu', onContextMenu, true);
+    window.addEventListener('auxclick', onAuxClick, true);
   }
 
   function syncScrollModeToggle() {

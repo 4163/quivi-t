@@ -15,7 +15,8 @@ import {
   computeSlotHue,
   computeStripFitScale,
   firstLastHighlight,
-  computeColumnComposite
+  computeColumnComposite,
+  resolveViewportHalf
 } from '../src/js/services/viewerMath.js';
 
 describe('viewerMath', () => {
@@ -1036,6 +1037,29 @@ describe('viewerMath', () => {
       assert.equal(FsUtils.isIcoSources(sizes), true);
       assert.equal(FsUtils.isIcoSources('https://example.com/icon.ico'), false);
       assert.equal(FsUtils.isIcoSources(null), false);
+    });
+  });
+
+  describe('resolveViewportHalf', () => {
+    it('splits the viewport evenly into left and right halves', () => {
+      const rect = { left: 200, width: 1000 };
+      assert.equal(resolveViewportHalf(200, rect), 'left');
+      assert.equal(resolveViewportHalf(699, rect), 'left');
+      assert.equal(resolveViewportHalf(700, rect), 'right');
+      assert.equal(resolveViewportHalf(1200, rect), 'right');
+
+      // Supports clientWidth rects too
+      assert.equal(resolveViewportHalf(100, { left: 0, clientWidth: 800 }), 'left');
+      assert.equal(resolveViewportHalf(400, { left: 0, clientWidth: 800 }), 'right');
+      assert.equal(resolveViewportHalf(799, { left: 0, clientWidth: 800 }), 'right');
+    });
+
+    it('returns null for out-of-bounds or invalid rects', () => {
+      assert.equal(resolveViewportHalf(199, { left: 200, width: 1000 }), null);
+      assert.equal(resolveViewportHalf(1201, { left: 200, width: 1000 }), null);
+      assert.equal(resolveViewportHalf(100, { left: 0, width: 0 }), null);
+      assert.equal(resolveViewportHalf(100, null), null);
+      assert.equal(resolveViewportHalf(NaN, { left: 0, width: 1000 }), null);
     });
   });
 });

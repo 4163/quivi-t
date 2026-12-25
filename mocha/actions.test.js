@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import {
+  ACTION_MAP,
   ACTION_REGISTRY,
   CATEGORIES,
   DEFAULT_KEYBINDS,
   dispatch
 } from '../src/js/services/actions.js';
-import { normalizeCombo } from '../src/js/services/keyCombo.js';
+import { DOUBLE_CLICK_COMBOS, DOUBLE_CLICK_MS, normalizeCombo } from '../src/js/services/keyCombo.js';
+import { DOUBLE_MOUSE_CLICK_BINDS, DOUBLE_MOUSE_CLICK_ONLY_ACTIONS } from '../src/js/services/keybindDomain.js';
+import { mergeConfig } from '../src/js/keybinds.js';
 
 describe('Actions registry and keybindings', () => {
   describe('ACTION_REGISTRY integrity', () => {
@@ -59,8 +62,33 @@ describe('Actions registry and keybindings', () => {
       assert.equal(normalizeCombo('alt+ctrl+z'), 'Alt+Ctrl+z');
       assert.equal(normalizeCombo('shift+arrowleft'), 'Shift+ArrowLeft');
       assert.equal(normalizeCombo('doubleclick'), 'DoubleClick');
+      assert.equal(normalizeCombo('doublemiddleclick'), 'DoubleMiddleClick');
+      assert.equal(normalizeCombo('doublerightclick'), 'DoubleRightClick');
       assert.equal(normalizeCombo('mouseback'), 'MouseBack');
       assert.equal(normalizeCombo('mouseforward'), 'MouseForward');
+
+      assert.equal(DOUBLE_CLICK_MS, 300);
+      assert.deepEqual({ ...DOUBLE_CLICK_COMBOS }, {
+        0: 'DoubleClick',
+        1: 'DoubleMiddleClick',
+        2: 'DoubleRightClick',
+      });
+      assert.deepEqual([...DOUBLE_MOUSE_CLICK_BINDS], ['DoubleClick', 'DoubleMiddleClick', 'DoubleRightClick']);
+      assert.ok(DOUBLE_MOUSE_CLICK_ONLY_ACTIONS.has('cmd-side-click-nav'));
+    });
+
+    it('defaults cmd-side-click-nav to DoubleMiddleClick and strips non-double-mouse binds', () => {
+      assert.deepEqual(DEFAULT_KEYBINDS['cmd-side-click-nav'], ['DoubleMiddleClick']);
+      assert.deepEqual(
+        mergeConfig({ frontend_data: { keybinds: { 'cmd-side-click-nav': ['DoubleRightClick', 'MouseBack', 'Shift+DoubleRightClick', 'a'] } } })
+          .frontend_data.keybinds['cmd-side-click-nav'],
+        ['DoubleRightClick']
+      );
+      assert.deepEqual(
+        mergeConfig({ frontend_data: { keybinds: { 'cmd-side-click-nav': [] } } })
+          .frontend_data.keybinds['cmd-side-click-nav'],
+        []
+      );
     });
 
     it('binds manhwa to m with no default conflicts and leaves audio mute unassigned', () => {
@@ -158,7 +186,11 @@ describe('Actions registry and keybindings', () => {
       };
 
       let pageStripDelta = 0;
-      fakeCtx.pageStrip = (dir) => { pageStripDelta += dir; };
+      const pageStripCalls = [];
+      fakeCtx.pageStrip = (...args) => {
+        pageStripCalls.push(args);
+        pageStripDelta += args[0];
+      };
 
       // cmd-next / cmd-prev page the strip like PageDown / PageUp
       await dispatch('cmd-next', null, fakeCtx);
@@ -166,14 +198,32 @@ describe('Actions registry and keybindings', () => {
 
       await dispatch('cmd-prev', null, fakeCtx);
       assert.equal(pageStripDelta, 0);
+      assert.deepEqual(pageStripCalls, [[1], [-1]]);
+
+      // cmd-side-click-nav opts into stayInStrip boundary clamping
+      pageStripCalls.length = 0;
+      await dispatch('cmd-side-click-nav', { viewport: true, side: 'right' }, fakeCtx);
+      await dispatch('cmd-side-click-nav', { viewport: true, side: 'left' }, fakeCtx);
+      assert.deepEqual(pageStripCalls, [[1, 1, { stayInStrip: true }], [-1, 1, { stayInStrip: true }]]);
 
       // Fallback with navigateManhwa
+      const manhwaCalls = [];
+      fakeCtx.navigateManhwa = (...args) => {
+        manhwaCalls.push(args);
+        manhwaNavDelta += args[0];
+      };
       delete fakeCtx.pageStrip;
       await dispatch('cmd-next', null, fakeCtx);
       assert.equal(manhwaNavDelta, 1);
 
       await dispatch('cmd-prev', null, fakeCtx);
       assert.equal(manhwaNavDelta, 0);
+      assert.deepEqual(manhwaCalls, [[1], [-1]]);
+
+      manhwaCalls.length = 0;
+      await dispatch('cmd-side-click-nav', { viewport: true, side: 'right' }, fakeCtx);
+      await dispatch('cmd-side-click-nav', { viewport: true, side: 'left' }, fakeCtx);
+      assert.deepEqual(manhwaCalls, [[1, { stayInStrip: true }], [-1, { stayInStrip: true }]]);
 
       // Fallback without navigateManhwa calls Core.navigate and centerListItem / alignListItemTop
       delete fakeCtx.navigateManhwa;
@@ -266,6 +316,46 @@ describe('Actions registry and keybindings', () => {
 
       await dispatch('cmd-pan-down', null, fakeCtx);
       assert.deepEqual(panByDeltas.pop(), { dx: 0, dy: -50 });
+    });
+
+    it('bypasses favorites and library focus hijack when payload.viewport is true', async () => {
+      let coreNavigated = 0;
+      let favoriteNavigated = 0;
+      let libraryNavigated = 0;
+      const fakeCtx = {
+        Core: {
+          getState: () => ({ manhwaEnabled: false }),
+          navigate: (d) => { coreNavigated += d; }
+        },
+        isFavoritesFocused: () => true,
+        isLibraryFocused: () => true,
+        navigateHighlightedFavorite: (d) => { favoriteNavigated += d; },
+        navigateHighlightedLibrary: (d) => { libraryNavigated += d; }
+      };
+
+      assert.equal(ACTION_MAP.get('cmd-next').owner(fakeCtx, { viewport: true }), 'main');
+      assert.equal(ACTION_MAP.get('cmd-prev').owner(fakeCtx, { viewport: true }), 'main');
+      assert.equal(ACTION_MAP.get('cmd-next').owner(fakeCtx, null), 'window');
+
+      await dispatch('cmd-next', { viewport: true }, fakeCtx);
+      await dispatch('cmd-prev', { viewport: true }, fakeCtx);
+      assert.equal(coreNavigated, 0);
+      assert.equal(favoriteNavigated, 0);
+      assert.equal(libraryNavigated, 0);
+
+      await dispatch('cmd-next', { viewport: true }, fakeCtx);
+      assert.equal(coreNavigated, 1);
+      assert.equal(favoriteNavigated, 0);
+      assert.equal(libraryNavigated, 0);
+
+      await dispatch('cmd-side-click-nav', { viewport: true, side: 'left' }, fakeCtx);
+      assert.equal(coreNavigated, 0);
+      await dispatch('cmd-side-click-nav', { viewport: true, side: 'right' }, fakeCtx);
+      assert.equal(coreNavigated, 1);
+      await dispatch('cmd-side-click-nav', { viewport: true, side: null }, fakeCtx);
+      assert.equal(coreNavigated, 1);
+      assert.equal(favoriteNavigated, 0);
+      assert.equal(libraryNavigated, 0);
     });
   });
 });

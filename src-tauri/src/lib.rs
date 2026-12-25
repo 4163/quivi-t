@@ -86,6 +86,8 @@ pub fn run() {
             #[cfg(windows)]
             platform::drop::install(&main_window).map_err(std::io::Error::other)?;
             #[cfg(windows)]
+            platform::context_menu::install(&main_window).map_err(std::io::Error::other)?;
+            #[cfg(windows)]
             std::thread::spawn(|| {
                 let _ = commands::library::cleanup_abandoned_captures();
             });
@@ -145,6 +147,7 @@ pub fn run() {
         show_window,
         hide_to_tray,
         show_from_tray,
+        cancel_deferred_context_menu,
         update_theme,
         pick_folder,
         check_is_animated,
@@ -187,6 +190,7 @@ pub fn run() {
             }
             #[cfg(windows)]
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                platform::context_menu::shutdown();
                 platform::drop::shutdown();
             }
         })

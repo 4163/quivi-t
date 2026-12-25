@@ -24,6 +24,7 @@ const SPECIAL_KEY_MAP = {
   scrollup: 'ScrollUp',
   scrolldown: 'ScrollDown',
   doubleclick: 'DoubleClick',
+  doublemiddleclick: 'DoubleMiddleClick',
   doublerightclick: 'DoubleRightClick',
   ' ': 'Space',
   space: 'Space',
@@ -35,6 +36,8 @@ const SPECIAL_KEY_MAP = {
 };
 
 export const MOUSE_BUTTON_NAMES = { 0: 'MouseLeft', 1: 'MouseMiddle', 2: 'MouseRight', 3: 'MouseBack', 4: 'MouseForward' };
+export const DOUBLE_CLICK_COMBOS = Object.freeze({ 0: 'DoubleClick', 1: 'DoubleMiddleClick', 2: 'DoubleRightClick' });
+export const DOUBLE_CLICK_MS = 300;
 
 export function isModifierKey(key) {
   const k = key.toLowerCase();

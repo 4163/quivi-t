@@ -818,3 +818,17 @@ export function computeStripFitScale({
   return Math.min(32, Math.max(0.05, targetScale));
 }
 
+/**
+ * Resolve which horizontal half of the viewport a pointer X coordinate hits.
+ * Returns 'left', 'right', or null for invalid bounds or out-of-range coordinates.
+ */
+export function resolveViewportHalf(clientX, viewportRect) {
+  if (!Number.isFinite(clientX) || !viewportRect) return null;
+  const width = viewportRect.width ?? viewportRect.clientWidth ?? 0;
+  const left = viewportRect.left ?? 0;
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(left)) return null;
+  const rel = (clientX - left) / width;
+  if (rel < 0 || rel > 1) return null;
+  return rel < 0.5 ? 'left' : 'right';
+}
+
