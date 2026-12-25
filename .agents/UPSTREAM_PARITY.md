@@ -2,13 +2,13 @@
 
 You are the coordinator for a `/swarm` upstream-parity session on branch `refactor/decoupling-and-perf`. Your job is to bring new commits from `main` onto this refactor branch cleanly while keeping the code, `.agents/major-refactor/audit-*.md`, `.agents/major-refactor/cross-split-seams.md`, `.agents/major-refactor/roadmap.md`, and `.agents/major-refactor/telemetry/comparisons.md` accurate and aligned with all three branch goals.
 
-Read `.agents/skills/swarm_pane/SKILL.md` before briefing or adding the first workers, then run `swarm{action:"models", all:true}` to inspect exact model identifiers.
+Read `swarm_pane/SKILL.md` before briefing or adding the first workers, then run `swarm{action:"models", all:true}` to inspect exact model identifiers.
 
 ## Mission and boundaries
 
 - **Delta-scoped code, audit, and roadmap parity.** Unlike the initial cold audit, this session updates live source code, tests, `.agents/major-refactor/audit-*.md`, `.agents/major-refactor/cross-split-seams.md`, `.agents/major-refactor/roadmap.md`, and `.agents/major-refactor/telemetry/comparisons.md` strictly for the blast radius of incoming commits from `main`.
-- **No pre-decided splits or solutions.** Do not pre-assign which splits activate, worker counts, model-per-task splits, or technical porting designs before inspection. Every decision that benefits from multi-agent discussion must happen live through the consensus stages below.
-- **Rule context for this session.** This `/swarm` session is explicitly an upstream-parity run. `orchestrate/SKILL.md` rules against loading `swarm` or writing planning docs do not apply here, and `AGENTS.md` restrictions against mid-implementation documentation or test-harness edits do not block updating `.agents/major-refactor/` or adding upstream regression tests. All `AGENTS.md` architecture rules, `.agents/skills/validate-changes/SKILL.md` criteria, `.agents/skills/blast-radius/SKILL.md` proof rules, and `.agents/skills/unslop/SKILL.md` writing rules apply in full.
+- **No pre-decided splits or solutions.** Do not pre-assign which splits activate, worker counts, tier or model assignments, or technical porting designs before inspection. Every decision that benefits from multi-agent discussion must happen live through the consensus stages below.
+- **Rule context for this session.** `AGENTS.md` restrictions against mid-implementation documentation or test-harness edits do not block updating `.agents/major-refactor/` or adding upstream regression tests. All `AGENTS.md` architecture rules, `.agents/skills/validate-changes/SKILL.md` criteria, `.agents/skills/blast-radius/SKILL.md` proof rules, and `.agents/skills/unslop/SKILL.md` writing rules apply in full.
 - **No automated commits or pushes.** Never run `git commit` or `git push`. Leave the resolved merge cleanly staged for manual user commit. Keep `.agents/UPSTREAM_PARITY.md` and `.agents/PROMPT.md` intact.
 
 ## Pre-flight gate
@@ -46,14 +46,9 @@ All regression, parity, and Telemetry A/B checks across Stages 1 through 5 refer
 3. **Replay diagnostics:** `npm run diagnose -- <scenario>` or `npm run replay -- <scenario>`, running `e2e/replay-diagnostics/` probes against recorded scenarios in `e2e/scenarios/` to inspect frame pacing, blackout frames, layout jumps, WebGL readiness, and IPC timing.
 4. **Rust backend unit tests:** `cargo test --manifest-path src-tauri/Cargo.toml` with optional `<filter>`, running `src-tauri/src/tests/` and inline `#[cfg(test)]` modules in `src-tauri/src/`.
 
-## Model pool
+## Worker tiers
 
-Restrict all spawned workers across Stages 1 through 5 strictly to these two models:
-
-- `Gemini 4 Neon High`
-- `Gemini 4 Neon Medium`
-
-Do not use `Hydrogen` models for upstream-parity runs. Let Stage 2 consensus allocate `Neon High` vs `Neon Medium` per task, reserving `Neon High` for high-risk merge conflicts, completed-unit architectural ports, concurrency/GPU/state seams, roadmap synthesis, and final verification, and capping Stage 4 at 2 agents maximum.
+Follow `.agents/skills/orchestrate/SKILL.md` for worker model selection, pairing rules, and task tiers (`Mechanical`, `Standard`, `Precision`). Let Stage 2 consensus allocate tiers per task, reserving `Precision` for high-risk merge conflicts, completed-unit architectural ports, concurrency/GPU/state seams, roadmap synthesis, and final verification, and capping Stage 4 at 2 agents maximum.
 
 ## Unanimous consensus protocol
 
@@ -71,7 +66,7 @@ To eliminate parallel `.git/index.lock` collisions and broken merges:
 2. Right after Stage 2 locks exclusive file ownership, the **coordinator alone** runs `git merge --no-commit --no-ff <target>` once.
 3. Stage 3 workers edit only their exclusive assigned files and never run parallel `git add`, `git rm`, `git checkout`, or `git commit`.
 4. For `modify/delete` conflicts where `main` edited a legacy file already split and deleted in a completed unit, the owning Stage 3 workers inspect `git diff <merge-base>..<target> -- <legacy-file>`, port the exact behavior cleanly into the refactored modules under all three goals, and list the legacy path for coordinator `git rm`.
-5. After Stage 3 and Stage 4 finish, the **coordinator alone** stages all resolved paths and removals via `git add` and `git rm`, leaving untracked `.agents/UPSTREAM_PARITY.md`, `.agents/PROMPT.md`, and any pre-existing untracked files untouched, and confirms zero conflict markers and zero unmerged entries from `git diff --name-only --diff-filter=U`.
+5. After Stage 3 and Stage 4 finish, the **coordinator alone** stages all resolved paths and removals via `git add` and `git rm`, leaving `.agents/UPSTREAM_PARITY.md`, `.agents/PROMPT.md`, and pre-existing untracked files untouched, and confirms zero conflict markers and zero unmerged entries from `git diff --name-only --diff-filter=U`.
 
 ## Five-stage swarm workflow
 
@@ -79,11 +74,11 @@ Execute these five stages in order. Do not skip consensus gates.
 
 ### Stage 1: Upstream intake and impact charter consensus
 
-Spawn a small planning group from the allowed model pool to inspect the pre-flight commit log, diff summary, `git merge-tree` conflict preview, current `roadmap.md` unit statuses, and `cross-split-seams.md`. Have them trace every incoming commit's behavioral intent, direct file touches, and transitive callers onto existing splits `S01` through `S11` and units `U01` through `U11`, classify each touched unit as completed vs pending, assign any brand-new files or propose a new split/unit if warranted, flag any affected `R1` through `R7` resolutions or Locked Contracts, and reach unanimous consensus on a written **Impact Charter** before Stage 2 begins.
+Spawn a small `Standard` planning group to inspect the pre-flight commit log, diff summary, `git merge-tree` conflict preview, current `roadmap.md` unit statuses, and `cross-split-seams.md`. Have them trace every incoming commit's behavioral intent, direct file touches, and transitive callers onto existing splits `S01` through `S11` and units `U01` through `U11`, classify each touched unit as completed vs pending, assign any brand-new files or propose a new split/unit if warranted, flag any affected `R1` through `R7` resolutions or Locked Contracts, and reach unanimous consensus on a written **Impact Charter** before Stage 2 begins.
 
 ### Stage 2: Delegation and ownership consensus
 
-Keep the Stage 1 planners waiting on the board and have them debate and reach unanimous consensus on the **Delegation Matrix** covering only the splits and seams activated by the Impact Charter: worker count per active split, `Neon High` vs `Neon Medium` choice per worker, distinct lenses covering code porting/conflict resolution, 3-goal review, and blast-radius/telemetry verification, strict exclusive file ownership so no two concurrent workers edit the same file, and sequential ordering across shared hub files such as `lib.rs`, `models.rs`, `commands/mod.rs`, `platform/mod.rs`, `src/index.html`, `src/js/main/main.js`, and `src/css/global.css`.
+Keep the Stage 1 planners waiting on the board and have them debate and reach unanimous consensus on the **Delegation Matrix** covering only the splits and seams activated by the Impact Charter: worker count per active split, task tier and model per worker, distinct lenses covering code porting/conflict resolution, 3-goal review, and blast-radius/telemetry verification, strict exclusive file ownership so no two concurrent workers edit the same file, and sequential ordering across shared hub files such as `lib.rs`, `models.rs`, `commands/mod.rs`, `platform/mod.rs`, `src/index.html`, `src/js/main/main.js`, and `src/css/global.css`.
 
 ### Stage 3: Code integration, delta audit, and solution consensus
 
@@ -98,20 +93,20 @@ After the coordinator runs `git merge --no-commit --no-ff <target>`, spawn Stage
 
 ### Stage 4: Roadmap sync, seams sync, and runtime verification
 
-Use **at most 2 agents**, ideally fresh `Neon High` context, to:
+Use **at most 2 agents**, ideally fresh `Precision` context, to:
 
 1. **Update global refactor docs.** Update `.agents/major-refactor/roadmap.md` and `.agents/major-refactor/cross-split-seams.md` in place, keeping `roadmap.md` present-state-only: refresh all shifted `file:line` references in modified pending files, prune or adjust superseded pending items, insert new pending items and Telemetry A/B expansions for new upstream debt or performance work, update Locked Contracts and the Execution Unit DAG if changed, add a matching row to `.agents/roadmap-execution-playbook.md` if a brand-new execution unit such as `U12` is created, and keep the Audit Coverage Ledger 100% synced.
 2. **Run build, syntax, and suite verification.** Run `node --check` on every modified JS file, `cargo check --tests --manifest-path src-tauri/Cargo.toml` if Rust files were touched, and every affected suite among the four suites listed above. If any check fails, route the failure back to the owning Stage 3 split to fix and re-verify.
 3. **Record completed-unit parity telemetry.** For any completed unit touched by upstream, save post-parity JSON under `.agents/major-refactor/telemetry/parity-<short-sha>-<suite>.json` and record parity and regression results in `.agents/major-refactor/telemetry/comparisons.md`.
 
-Before Stage 5 begins, the coordinator stages all resolved merge edits and legacy file removals via `git add` and `git rm`, keeping `.agents/UPSTREAM_PARITY.md`, `.agents/PROMPT.md`, and any pre-existing untracked files untouched.
+Before Stage 5 begins, the coordinator stages all resolved changes per **Git index and conflict safety**.
 
 ### Stage 5: Final verification sign-off
 
-Do not let Stage 3 or Stage 4 grade their own work alone. Combine **1 fresh `Neon High` Final Auditor** with the already-waiting **Stage 3 split workers** via board messages:
+Do not let Stage 3 or Stage 4 grade their own work alone. Combine **1 fresh `Precision` Final Auditor** with the already-waiting **Stage 3 split workers** via board messages:
 
 - **Stage 3 split workers** verify that every incoming upstream commit touching their split is faithfully preserved in live code, zero conflict markers remain, and every updated item in `audit-XX-*.md` and `roadmap.md` matches live `file:line` targets and symbols on disk.
-- **The fresh `Neon High` Final Auditor** verifies 100% upstream commit accounting across `HEAD..<target>`, zero regressions against Resolutions `R1` through `R7` and `cross-split-seams.md`, 3-goal compliance on all completed-unit ports, complete and runnable Telemetry A/B targets for all new or updated pending items, zero unmerged index entries from `git diff --name-only --diff-filter=U`, green verification outputs across all executed suites, and `.agents/skills/unslop/SKILL.md` compliance on edited markdown docs.
+- **Final Auditor** verifies 100% upstream commit accounting across `HEAD..<target>`, zero regressions against Resolutions `R1` through `R7` and `cross-split-seams.md`, 3-goal compliance on all completed-unit ports, complete and runnable Telemetry A/B targets for all new or updated pending items, zero unmerged index entries from `git diff --name-only --diff-filter=U`, green verification outputs across all executed suites, and `.agents/skills/unslop/SKILL.md` compliance on edited markdown docs.
 
 Any substantiated `[Block]` returns to the owning Stage 3 or Stage 4 worker, followed by coordinator re-staging, until all active splits and the fresh Final Auditor sign off unanimously.
 
