@@ -6,6 +6,31 @@ import menubarPage from '../pageobjects/menubar.page.js';
 import filepanelPage from '../pageobjects/filepanel.page.js';
 import { fixtures } from '../helpers/fixtures.js';
 
+const EXPECTED_SUPPORTED_FORMATS = [
+  '7z',
+  'apng',
+  'avif',
+  'bmp',
+  'cb7',
+  'cbr',
+  'cbt',
+  'cbz',
+  'dib',
+  'gif',
+  'ico',
+  'jfif',
+  'jpeg',
+  'jpg',
+  'png',
+  'rar',
+  'svg',
+  'tar',
+  'tif',
+  'tiff',
+  'webp',
+  'zip',
+];
+
 describe('07 - OS Integration & Shell Origin Resolution', () => {
   before(async () => {
     await menubarPage.ensureMainWindow();
@@ -15,16 +40,44 @@ describe('07 - OS Integration & Shell Origin Resolution', () => {
     );
   });
 
-  it('queries supported format status list via Tauri IPC', async () => {
+  it('queries all 22 supported formats via Tauri IPC', async () => {
     const statuses = await menubarPage.invokeTauri('get_format_status');
     expect(Array.isArray(statuses)).toBe(true);
-    expect(statuses.length).toBeGreaterThan(5);
+    expect(statuses.length).toBe(22);
 
-    const exts = statuses.map((s) => s.ext.toLowerCase());
-    expect(exts).toContain('png');
-    expect(exts).toContain('jpg');
-    expect(exts).toContain('cbz');
-    expect(exts).toContain('zip');
+    for (const status of statuses) {
+      expect(typeof status.ext).toBe('string');
+      expect(typeof status.registered).toBe('boolean');
+    }
+
+    const exts = statuses.map((s) => s.ext.toLowerCase()).sort();
+    expect(exts).toEqual(EXPECTED_SUPPORTED_FORMATS);
+  });
+
+  it('serves and invalidates native icons via Tauri IPC', async () => {
+    const smallIcon = await menubarPage.invokeTauri('get_native_icon', {
+      path: fixtures.testPng,
+      extKey: 'png',
+    });
+    expect(typeof smallIcon).toBe('string');
+    expect(smallIcon.startsWith('data:image/png;base64,')).toBe(true);
+
+    const largeIcon = await menubarPage.invokeTauri('get_native_icon', {
+      path: fixtures.testPng,
+      extKey: 'png',
+      size: 'large',
+    });
+    expect(typeof largeIcon).toBe('string');
+    expect(largeIcon.startsWith('data:image/png;base64,')).toBe(true);
+
+    await menubarPage.invokeTauri('invalidate_native_icon_cache');
+
+    const rebuiltIcon = await menubarPage.invokeTauri('get_native_icon', {
+      path: fixtures.testPng,
+      extKey: 'png',
+    });
+    expect(typeof rebuiltIcon).toBe('string');
+    expect(rebuiltIcon.startsWith('data:image/png;base64,')).toBe(true);
   });
 
   it('retrieves default pictures directory and process launch arguments', async () => {

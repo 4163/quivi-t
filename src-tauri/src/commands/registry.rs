@@ -645,3 +645,7 @@ fn unregister_associations_impl(extensions: Vec<String>) -> Result<(), String> {
     #[cfg(not(windows))]
     return Err("File associations are only supported natively on Windows.".into());
 }
+
+#[cfg(test)]
+#[path = "../tests/registry_tests.rs"]
+mod tests;

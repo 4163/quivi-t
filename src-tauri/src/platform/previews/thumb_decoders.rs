@@ -297,3 +297,7 @@ pub(super) fn decode_first_frame(bytes: &[u8], cx: u32) -> Result<RgbaImage, Str
     }
     Ok(image.thumbnail(cx, cx).into_rgba8())
 }
+
+#[cfg(test)]
+#[path = "../../tests/previews_decoders_tests.rs"]
+mod tests;

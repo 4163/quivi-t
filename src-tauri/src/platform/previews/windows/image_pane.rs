@@ -648,3 +648,7 @@ unsafe extern "system" fn window_proc(
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/previews_image_pane_tests.rs"]
+mod tests;

@@ -231,4 +231,51 @@ describe('06 - Options & Configuration Window', () => {
       );
     }
   });
+
+  it('renders File Types checkboxes and runs sync_preview_associations as a no-op', async () => {
+    const handles = await browser.getWindowHandles();
+    if (handles.length === 1) {
+      await optionsPage.openOptions();
+    }
+
+    try {
+      await optionsPage.switchToOptionsWindow();
+      await optionsPage.selectTab('tab-associations');
+      await expect(optionsPage.tabAssociations).toHaveElementClass('active');
+
+      const container = await $('#associations-container');
+      await container.waitForDisplayed({ timeout: 5000 });
+
+      await browser.waitUntil(
+        async () => browser.execute(() => {
+          const checkboxes = Array.from(document.querySelectorAll('.assoc-checkbox'));
+          if (checkboxes.length !== 22) return false;
+          return checkboxes.every((cb) => {
+            const title = cb.closest('label')?.querySelector('.assoc-text')?.title || '';
+            return title.includes('QuiviT is ');
+          });
+        }),
+        { timeout: 5000, timeoutMsg: 'File Types checkboxes did not finish loading format status' }
+      );
+
+      const hasErrorClass = await container.getAttribute('class');
+      expect(hasErrorClass || '').not.toContain('is-error');
+
+      await optionsPage.invokeTauri('sync_preview_associations');
+
+      const statusText = await optionsPage.statusMessage.getText();
+      expect(statusText.toLowerCase()).not.toContain('error');
+      expect(statusText.toLowerCase()).not.toContain('could not');
+    } finally {
+      const openHandles = await browser.getWindowHandles();
+      if (openHandles.length > 1) {
+        await optionsPage.close();
+        await browser.waitUntil(
+          async () => (await browser.getWindowHandles()).length === 1,
+          { timeout: 6000, timeoutMsg: 'Options window handle remained open after close' }
+        );
+      }
+      await menubarPage.ensureMainWindow();
+    }
+  });
 });

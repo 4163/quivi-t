@@ -2846,3 +2846,7 @@ unsafe fn fill(hdc: windows::Win32::Graphics::Gdi::HDC, rect: RECT, fill_color: 
     FillRect(hdc, &rect, brush);
     let _ = DeleteObject(HGDIOBJ(brush.0));
 }
+
+#[cfg(test)]
+#[path = "../../../tests/previews_archive_tests.rs"]
+mod tests;

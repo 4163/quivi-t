@@ -1,19 +1,47 @@
 use super::*;
 use std::fs;
+use std::ops::Deref;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-fn unique_dir(name: &str) -> PathBuf {
+static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir(PathBuf);
+
+impl Deref for TempDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn unique_dir(name: &str) -> TempDir {
+    let seq = TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut dir = std::env::temp_dir();
     dir.push(format!(
-        "quivit-previews-test-{}-{}-{}",
+        "quivit-previews-test-{}-{}-{}-{}",
         name,
         std::process::id(),
+        seq,
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
     fs::create_dir_all(&dir).unwrap();
-    dir
+    TempDir(dir)
 }
 
 fn write_source(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
@@ -209,4 +237,139 @@ fn test_decide_matrix() {
         decide_host_action(Some(&release_v1), true, 1, true),
         HostAction::Stage
     );
+}
+
+#[test]
+fn test_locked_retry_exact_prefix() {
+    let prefix = "Close the preview pane and Explorer windows, then retry:";
+    let msg = locked_retry_message("os error 32");
+    assert!(msg.starts_with(prefix), "{msg}");
+    assert!(msg.contains("os error 32"), "{msg}");
+
+    let dir = unique_dir("locked-prefix");
+    let source = write_source(&dir, "src.exe", b"bytes");
+    let host_dir = dir.join("bin");
+    fs::create_dir_all(&host_dir).unwrap();
+    let host = host_dir.join(PREVIEWS_BIN_NAME);
+    fs::create_dir_all(&host).unwrap();
+    let error = ensure_previews_host_from(&source, &host, 1, false).unwrap_err();
+    assert!(error.starts_with(prefix), "{error}");
+}
+
+#[test]
+fn test_stage_proxy_stages_skips_matching_hash_and_repairs() {
+    let dir = unique_dir("stage-proxy");
+    let host_dir = dir.join("bin");
+    fs::create_dir_all(&host_dir).unwrap();
+    let host = host_dir.join(PREVIEWS_BIN_NAME);
+    let proxy = proxy_path_for(&host);
+
+    let first_hash = stage_proxy(&host).unwrap();
+    #[cfg(windows)]
+    {
+        let hash = first_hash.expect("windows proxy hash");
+        assert!(proxy.exists());
+        assert_eq!(compute_sha256_hex(&fs::read(&proxy).unwrap()), hash);
+
+        let healthy = PreviewsSidecar {
+            preview_version: 1,
+            profile: "release".into(),
+            sha256: "unused".into(),
+            app_path: None,
+            proxy_sha256: Some(hash.clone()),
+        };
+        assert!(proxy_is_healthy(&host, &healthy));
+
+        let missing_hash = PreviewsSidecar {
+            proxy_sha256: None,
+            ..healthy.clone()
+        };
+        assert!(!proxy_is_healthy(&host, &missing_hash));
+
+        let wrong_hash = PreviewsSidecar {
+            proxy_sha256: Some("0000".into()),
+            ..healthy.clone()
+        };
+        assert!(!proxy_is_healthy(&host, &wrong_hash));
+
+        // Blocking the temp path proves a matching proxy skips rewrite before touching .tmp.
+        let proxy_tmp = tmp_for(&proxy);
+        fs::create_dir_all(&proxy_tmp).unwrap();
+        let skipped = stage_proxy(&host).unwrap();
+        assert_eq!(skipped.as_deref(), Some(hash.as_str()));
+        fs::remove_dir_all(&proxy_tmp).unwrap();
+
+        fs::write(&proxy, b"corrupt-proxy").unwrap();
+        assert!(!proxy_is_healthy(&host, &healthy));
+        let repaired = stage_proxy(&host).unwrap();
+        assert_eq!(repaired.as_deref(), Some(hash.as_str()));
+        assert!(proxy_is_healthy(&host, &healthy));
+    }
+    #[cfg(not(windows))]
+    {
+        assert!(first_hash.is_none());
+        let _ = proxy;
+    }
+}
+
+#[test]
+fn test_read_sidecar_handles_missing_malformed_and_valid() {
+    let dir = unique_dir("sidecar");
+    let missing = dir.join("missing.version");
+    assert!(read_sidecar(&missing).is_none());
+
+    let empty = dir.join("empty.version");
+    fs::write(&empty, "").unwrap();
+    assert!(read_sidecar(&empty).is_none());
+
+    let bad_json = dir.join("bad.version");
+    fs::write(&bad_json, "{not-json").unwrap();
+    assert!(read_sidecar(&bad_json).is_none());
+
+    let partial = dir.join("partial.version");
+    fs::write(&partial, r#"{"preview_version":1}"#).unwrap();
+    assert!(read_sidecar(&partial).is_none());
+
+    let minimal = dir.join("minimal.version");
+    fs::write(
+        &minimal,
+        r#"{"preview_version":7,"profile":"release","sha256":"abc"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        read_sidecar(&minimal),
+        Some(PreviewsSidecar {
+            preview_version: 7,
+            profile: "release".into(),
+            sha256: "abc".into(),
+            app_path: None,
+            proxy_sha256: None,
+        })
+    );
+
+    let full = dir.join("full.version");
+    let expected = PreviewsSidecar {
+        preview_version: 13,
+        profile: "debug".into(),
+        sha256: "deadbeef".into(),
+        app_path: Some(r"C:\QuiviT.exe".into()),
+        proxy_sha256: Some("cafebabe".into()),
+    };
+    write_sidecar_atomic(&full, &expected).unwrap();
+    assert_eq!(read_sidecar(&full), Some(expected));
+}
+
+#[test]
+fn test_empty_host_path_and_same_file() {
+    let dir = unique_dir("edge-paths");
+    let source = write_source(&dir, "self.exe", b"bytes");
+    let err = ensure_previews_host_from(&source, Path::new(""), 1, false).unwrap_err();
+    assert_eq!(
+        err,
+        "Preview helper folder is unavailable (LOCALAPPDATA not set)."
+    );
+
+    let out = ensure_previews_host_from(&source, &source, 1, false).unwrap();
+    assert_eq!(out, source);
+    assert!(!sidecar_path_for(&source).exists());
 }

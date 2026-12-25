@@ -152,3 +152,7 @@ pub(super) fn first_frame(bytes: &[u8]) -> Result<Option<ParsedAvifData>, String
     parsed.premultiplied_alpha = color.premultiplied;
     Ok(Some(parsed))
 }
+
+#[cfg(test)]
+#[path = "../../tests/previews_avif_tests.rs"]
+mod tests;

@@ -458,3 +458,7 @@ mod bitmap;
 mod com_server;
 mod image_pane;
 mod thumb_server;
+
+#[cfg(test)]
+#[path = "../../tests/previews_registration_tests.rs"]
+mod tests;
