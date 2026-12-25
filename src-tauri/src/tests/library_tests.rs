@@ -288,9 +288,11 @@ fn isolated_library_locks_and_capture_contracts() {
     assert!(ensure_library_write_allowed(&base.join("outside/page.png")).is_ok());
     let capture = base.join("capture.png");
     fs::write(&capture, "capture bytes").unwrap();
+    let capture_hash = crate::image_import::file_hash(&capture).unwrap();
     let image = crate::image_import::PreparedImage {
         path: capture.clone(),
         filename: "capture.png".into(),
+        hash: capture_hash.clone(),
     };
     let cancelled = AtomicBool::new(false);
     let error = publish_captured_image(&image, &cancelled).unwrap_err();
@@ -303,6 +305,16 @@ fn isolated_library_locks_and_capture_contracts() {
     assert_eq!(fs::read(&published).unwrap(), b"capture bytes");
     assert_eq!(
         publish_captured_image(&image, &cancelled).unwrap(),
+        published
+    );
+    // Duplicate collision reuses PreparedImage.hash without re-reading image.path.
+    let detached_image = crate::image_import::PreparedImage {
+        path: base.join("nonexistent-source.png"),
+        filename: "capture.png".into(),
+        hash: capture_hash,
+    };
+    assert_eq!(
+        publish_captured_image(&detached_image, &cancelled).unwrap(),
         published
     );
     fs::write(&published, "conflicting bytes").unwrap();
@@ -353,4 +365,70 @@ fn isolated_library_locks_and_capture_contracts() {
         fs::remove_dir(&root).unwrap();
         assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
     }
+}
+
+#[test]
+fn active_library_root_stays_writable_despite_retired_history() {
+    if !in_config_subprocess("QUIVIT_LIBRARY_RETIRED_ACTIVE_CHILD", |root| {
+        let active = root.join("Library");
+        serde_json::json!({
+            "frontend_data": {
+                "library_path": active,
+                "retired_library_paths": [active]
+            }
+        })
+    }) {
+        return;
+    }
+    // Regression guard: the retired list is append-only history and may
+    // name the active root after a move back to a prior location. Writes
+    // under the configured root must still be allowed.
+    let root = config::configured_library_dir().expect("library dir resolves");
+    assert!(ensure_library_write_allowed(&root.join("probe")).is_ok());
+    // Reading tree on a missing library dir must not create it.
+    assert!(read_library_tree().unwrap().is_empty());
+    assert!(!root.exists());
+}
+
+#[test]
+fn remap_path_handles_trailing_separators_and_verbatim_prefixes() {
+    assert_eq!(
+        remap_path(
+            "C:/Library/",
+            Path::new("C:/Library"),
+            Path::new("D:/Moved")
+        ),
+        Some(r"D:\Moved".into())
+    );
+    assert_eq!(
+        remap_path(
+            "C:/Library/sub/page.png",
+            Path::new("C:/Library/"),
+            Path::new("D:/Moved")
+        ),
+        Some(r"D:\Moved\sub\page.png".into())
+    );
+    #[cfg(windows)]
+    {
+        assert_eq!(
+            remap_path(
+                r"\\?\C:\Library\sub\page.png",
+                Path::new(r"C:\Library"),
+                Path::new(r"D:\Moved")
+            ),
+            Some(r"D:\Moved\sub\page.png".into())
+        );
+        assert!(path_is_within(Path::new(r"C:\foo"), Path::new(r"C:\")));
+    }
+}
+
+#[test]
+fn remove_old_library_with_backoff_removes_existing_and_ignores_missing() {
+    let temp = TempDir::new();
+    let folder = temp.0.join("old-library");
+    fs::create_dir_all(folder.join("Misc")).unwrap();
+    fs::write(folder.join("Misc/page.png"), b"ok").unwrap();
+    remove_old_library_with_backoff(&folder).unwrap();
+    assert!(!folder.exists());
+    remove_old_library_with_backoff(&folder).unwrap();
 }

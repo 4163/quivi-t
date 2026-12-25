@@ -4,7 +4,9 @@ pub mod config;
 pub mod formats;
 pub mod ico;
 pub mod image_import;
+pub mod library;
 pub mod models;
+pub mod network;
 pub mod platform;
 pub mod protocol;
 pub mod utils;
@@ -14,8 +16,7 @@ pub mod windows;
 #[path = "tests/fs_fixtures.rs"]
 mod fs_fixtures;
 
-use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Mutex, RwLock};
 use tauri::{Emitter, Manager};
 
 use archives::*;
@@ -61,7 +62,7 @@ pub fn run() {
     builder = builder
         .manage(RwLock::new(ArchiveCache::new(cache_mb)))
         .manage(Mutex::new(WatcherState::new()))
-        .manage(network::DownloadCancelFlag(Arc::new(AtomicU64::new(0))))
+        .manage(crate::network::DownloadCancelFlag::new())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
@@ -101,7 +102,7 @@ pub fn run() {
                 crate::commands::watchers::spawn_library_watcher(app_handle);
                 crate::archives::cleanup_orphaned_temp_dirs();
                 #[cfg(windows)]
-                let _ = commands::library::cleanup_abandoned_captures();
+                let _ = crate::library::cleanup_abandoned_captures();
             });
 
             Ok(())

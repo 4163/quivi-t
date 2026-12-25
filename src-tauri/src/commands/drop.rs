@@ -35,13 +35,13 @@ pub fn save_dropped_image(
         lease.capture.dib,
         sanitized_svg.as_deref(),
     )?;
-    crate::commands::library::publish_captured_image(&image, &lease.cancelled)
+    crate::library::publish_captured_image(&image, &lease.cancelled)
         .or_else(|error| {
             if !error.is_retryable() {
                 return Err(error);
             }
             std::thread::sleep(LIBRARY_RETRY_DELAY);
-            crate::commands::library::publish_captured_image(&image, &lease.cancelled)
+            crate::library::publish_captured_image(&image, &lease.cancelled)
         })
         .map_err(|error| error.to_string())
 }

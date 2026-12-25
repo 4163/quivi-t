@@ -99,7 +99,7 @@ pub async fn open_local_data_dir(app_handle: tauri::AppHandle) -> Result<(), Str
 pub async fn save_config(app_handle: tauri::AppHandle, config: AppConfig) -> Result<(), String> {
     let roaming_path = roaming_dir_path(&app_handle);
     tauri::async_runtime::spawn_blocking(move || {
-        if crate::commands::library::library_move_in_progress()? {
+        if crate::library::library_move_in_progress()? {
             return Err(
                 "Library relocation is in progress. Try saving settings again when it finishes."
                     .into(),

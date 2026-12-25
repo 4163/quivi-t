@@ -53,6 +53,7 @@ impl Seek for BmpReader {
 pub struct PreparedImage {
     pub path: PathBuf,
     pub filename: String,
+    pub hash: String,
 }
 
 pub fn has_image_header(path: &Path) -> Result<bool, String> {
@@ -178,6 +179,7 @@ pub fn prepare(
     Ok(PreparedImage {
         path: prepared_path,
         filename: format!("drop-{hash}.{extension}"),
+        hash,
     })
 }
 

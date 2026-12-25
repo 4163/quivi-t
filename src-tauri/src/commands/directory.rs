@@ -1,8 +1,8 @@
-use std::fs;
-use std::path::Path;
+use std::fs::{self, OpenOptions};
+use std::path::{Component, Path};
 
-use crate::formats::*;
-use crate::models::*;
+use crate::formats::{is_archive_ext, is_image_ext};
+use crate::models::{DirectoryMetadataResult, DirectoryReadResult, FileEntry, LibraryProviderEntry};
 use crate::platform::attributes::is_hidden_path;
 
 pub fn read_directory_impl(
@@ -11,11 +11,10 @@ pub fn read_directory_impl(
     target_name_override: Option<&str>,
 ) -> Result<DirectoryReadResult, String> {
     let input_path = Path::new(path);
-    if !input_path.exists() {
-        return Err("Path does not exist".into());
-    }
+    let input_meta = fs::metadata(input_path).map_err(|_| "Path does not exist".to_string())?;
+    let input_is_file = input_meta.is_file();
 
-    let dir = if input_path.is_file() {
+    let dir = if input_is_file {
         input_path.parent().unwrap_or(Path::new(""))
     } else {
         input_path
@@ -23,7 +22,7 @@ pub fn read_directory_impl(
 
     let target_filename = if let Some(name) = target_name_override {
         name
-    } else if input_path.is_file() {
+    } else if input_is_file {
         input_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -32,85 +31,63 @@ pub fn read_directory_impl(
         ""
     };
 
-    let is_library_or_gallery = dir.join("gallery.json").is_file()
-        || crate::commands::library::is_within_library(dir);
+    let has_gallery_sidecar = dir.join("gallery.json").is_file();
+    let is_library_or_gallery = has_gallery_sidecar || crate::library::is_within_library(dir);
 
     let mut files = Vec::new();
 
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
-            let path = entry.path();
-            let file_type = if let Ok(ft) = entry.file_type() {
-                ft
-            } else {
+            let Ok(file_type) = entry.file_type() else {
                 continue;
             };
             let is_dir = file_type.is_dir();
             let is_file = file_type.is_file();
+            if !is_dir && !is_file {
+                continue;
+            }
 
-            if is_dir || is_file {
-                let mut include = false;
-                let mut ext_upper = String::new();
-
-                if is_dir {
-                    include = true;
-                } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                    if is_image_ext(ext)
-                        || is_archive_ext(ext)
-                        || (is_library_or_gallery && ext.eq_ignore_ascii_case("mp4"))
-                    {
-                        include = true;
-                        ext_upper = ext.to_uppercase();
-                    }
+            let os_name = entry.file_name();
+            let ext_upper = if is_dir {
+                String::new()
+            } else {
+                let Some(ext) = Path::new(&os_name).extension().and_then(|e| e.to_str()) else {
+                    continue;
+                };
+                if !(is_image_ext(ext)
+                    || is_archive_ext(ext)
+                    || (is_library_or_gallery && ext.eq_ignore_ascii_case("mp4")))
+                {
+                    continue;
                 }
+                ext.to_uppercase()
+            };
 
-                if include {
-                    let name = path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let metadata_res = entry.metadata();
-                    let is_hidden = is_hidden_path(&name, metadata_res.as_ref().ok());
+            let name = os_name.to_str().unwrap_or("").to_string();
+            let metadata_res = entry.metadata();
+            let is_hidden = is_hidden_path(&name, metadata_res.as_ref().ok());
 
-                    if !show_hidden && is_hidden && name != target_filename {
-                        continue;
-                    }
+            if !show_hidden && is_hidden && name != target_filename {
+                continue;
+            }
 
-                    let date = if let Ok(metadata) = &metadata_res {
-                        if let Ok(modified) = metadata.modified() {
-                            if let Ok(duration) = modified.duration_since(std::time::UNIX_EPOCH) {
-                                duration.as_millis().to_string()
-                            } else {
-                                "".to_string()
-                            }
-                        } else {
-                            "".to_string()
-                        }
-                    } else {
-                        "".to_string()
-                    };
+            let date = metadata_res
+                .as_ref()
+                .ok()
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|duration| duration.as_millis().to_string())
+                .unwrap_or_default();
 
-                    let size = metadata_res.as_ref().map(|m| m.len()).unwrap_or(0);
+            let path_str = entry.path().to_string_lossy().into_owned();
 
-                    if is_dir {
-                        files.push(FileEntry::new_directory(
-                            name.clone(),
-                            path.to_string_lossy().into_owned(),
-                            date,
-                            is_hidden,
-                        ));
-                    } else {
-                        files.push(FileEntry::new_file(
-                            name.clone(),
-                            path.to_string_lossy().into_owned(),
-                            ext_upper,
-                            date,
-                            is_hidden,
-                            size,
-                        ));
-                    }
-                }
+            if is_dir {
+                files.push(FileEntry::new_directory(name, path_str, date, is_hidden));
+            } else {
+                let size = metadata_res.as_ref().map(|m| m.len()).unwrap_or(0);
+                files.push(FileEntry::new_file(
+                    name, path_str, ext_upper, date, is_hidden, size,
+                ));
             }
         }
     }
@@ -142,7 +119,7 @@ pub fn read_directory_impl(
         target_filename: target_filename.to_string(),
         directory: dir.to_string_lossy().into_owned(),
         parent_directory: parent_dir_str,
-        has_gallery_sidecar: false,
+        has_gallery_sidecar,
     })
 }
 
@@ -155,27 +132,39 @@ pub fn read_directory(
     read_directory_impl(&path, show_hidden.unwrap_or(false), target_name.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_drives() -> Vec<String> {
-    let mut drives = Vec::new();
-    for c in b'A'..=b'Z' {
-        let path = format!("{}:\\", c as char);
-        if Path::new(&path).exists() {
-            drives.push(path);
+    #[cfg(windows)]
+    {
+        let mask = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
+        let mut drives = Vec::new();
+        for bit in 0..26u32 {
+            if mask & (1 << bit) != 0 {
+                let letter = (b'A' + bit as u8) as char;
+                drives.push(format!("{letter}:\\"));
+            }
         }
+        drives
     }
-    drives
+    #[cfg(not(windows))]
+    {
+        let mut drives = Vec::new();
+        for c in b'A'..=b'Z' {
+            let path = format!("{}:\\", c as char);
+            if Path::new(&path).exists() {
+                drives.push(path);
+            }
+        }
+        drives
+    }
 }
 
-#[tauri::command]
-pub fn get_path_kind(path: &str) -> String {
-    let path = Path::new(path);
-    if path.is_dir() {
-        "directory".to_string()
-    } else if path.is_file() {
-        "file".to_string()
-    } else {
-        "missing".to_string()
+#[tauri::command(async)]
+pub fn get_path_kind(path: String) -> String {
+    match fs::metadata(&path) {
+        Ok(meta) if meta.is_dir() => "directory".to_string(),
+        Ok(meta) if meta.is_file() => "file".to_string(),
+        _ => "missing".to_string(),
     }
 }
 
@@ -190,288 +179,71 @@ pub fn get_file_sizes(paths: Vec<String>) -> std::collections::HashMap<String, u
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_text_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn write_text_file(path: String, content: String) -> Result<(), String> {
     let p = Path::new(&path);
-    crate::commands::library::ensure_library_write_allowed(p)?;
+    crate::library::ensure_library_write_allowed(p)?;
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     fs::write(&path, content).map_err(|e| e.to_string())
 }
 
+fn is_safe_placeholder_filename(filename: &str) -> bool {
+    if filename.is_empty() || filename.contains('/') || filename.contains('\\') {
+        return false;
+    }
+    let mut components = Path::new(filename).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    )
+}
+
 #[tauri::command(async)]
 pub fn create_placeholder_files(dir: String, filenames: Vec<String>) -> Result<(), String> {
     let dir_path = Path::new(&dir);
-    crate::commands::library::ensure_library_write_allowed(dir_path)?;
-    if !dir_path.exists() {
-        fs::create_dir_all(dir_path).map_err(|e| e.to_string())?;
+    crate::library::ensure_library_write_allowed(dir_path)?;
+    for filename in &filenames {
+        if !is_safe_placeholder_filename(filename) {
+            return Err(format!("Invalid placeholder filename: {filename}"));
+        }
     }
+    fs::create_dir_all(dir_path).map_err(|e| e.to_string())?;
     for filename in filenames {
         let file_path = dir_path.join(filename);
-        if !file_path.exists() {
-            let _ = fs::File::create(&file_path);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&file_path)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.to_string()),
         }
     }
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_file(path: String) -> Result<(), String> {
     let p = Path::new(&path);
-    crate::commands::library::ensure_library_write_allowed(p)?;
-    if p.exists() {
-        fs::remove_file(p).map_err(|e| e.to_string())?;
+    crate::library::ensure_library_write_allowed(p)?;
+    match fs::remove_file(p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
     }
-    Ok(())
 }
 
 #[tauri::command(async)]
 pub fn read_library_tree() -> Result<Vec<LibraryProviderEntry>, String> {
-    let lib_dir_str = crate::commands::shell::get_library_dir()?;
-    let lib_dir = Path::new(&lib_dir_str);
-    if !lib_dir.exists() {
-        return Ok(Vec::new());
-    }
-
-    let provider_entries = fs::read_dir(lib_dir).map_err(|e| e.to_string())?;
-    let mut providers = Vec::new();
-
-    for entry in provider_entries.flatten() {
-        let file_type = match entry.file_type() {
-            Ok(ft) => ft,
-            Err(_) => continue,
-        };
-        if !file_type.is_dir() {
-            continue;
-        }
-
-        let provider_path = entry.path();
-        let provider_name = provider_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
-
-        if provider_name.is_empty() {
-            continue;
-        }
-        let nodes = read_library_nodes(&provider_path);
-
-        providers.push(LibraryProviderEntry {
-            name: provider_name,
-            path: provider_path.to_string_lossy().into_owned(),
-            nodes,
-        });
-    }
-
-    providers.sort_by(|a, b| natord::compare(&a.name, &b.name));
-    Ok(providers)
-}
-
-fn read_library_nodes(dir: &Path) -> Vec<LibraryNode> {
-    let mut nodes = Vec::new();
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return nodes,
-    };
-
-    for entry in entries.flatten() {
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(_) => continue,
-        };
-        let path = entry.path();
-        let name = match path.file_name().and_then(|part| part.to_str()) {
-            Some(name) if !name.is_empty() && name != "gallery.json" => name.to_string(),
-            _ => continue,
-        };
-        let is_dir = file_type.is_dir();
-        let is_file = file_type.is_file();
-        if !is_dir && !is_file {
-            continue;
-        }
-        if is_file
-            && !path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| is_image_ext(ext) || ext.eq_ignore_ascii_case("mp4"))
-        {
-            continue;
-        }
-
-        let metadata = entry.metadata().ok();
-        let created_millis = metadata
-            .as_ref()
-            .and_then(|metadata| metadata.created().or_else(|_| metadata.modified()).ok())
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|duration| duration.as_millis() as u64)
-            .unwrap_or(0);
-        let date = if created_millis > 0 {
-            created_millis.to_string()
-        } else {
-            String::new()
-        };
-
-        let (title, image_count, is_gallery) = if is_dir {
-            read_gallery_metadata(&path)
-        } else {
-            (None, 0, false)
-        };
-        if is_dir && !is_gallery {
-            continue;
-        }
-
-        nodes.push(LibraryNode {
-            name,
-            path: path.to_string_lossy().into_owned(),
-            title,
-            date,
-            created_millis,
-            is_dir,
-            is_gallery,
-            size: if is_file {
-                metadata.as_ref().map_or(0, fs::Metadata::len)
-            } else {
-                0
-            },
-            image_count,
-            children: Vec::new(),
-        });
-    }
-
-    nodes.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.created_millis.cmp(&b.created_millis))
-            .then_with(|| natord::compare(&a.name, &b.name))
-    });
-    nodes
-}
-
-fn read_gallery_metadata(path: &Path) -> (Option<String>, usize, bool) {
-    let sidecar_path = path.join("gallery.json");
-    if !sidecar_path.is_file() {
-        return (None, 0, false);
-    }
-    let sidecar_text = match fs::read_to_string(sidecar_path) {
-        Ok(sidecar_text) => sidecar_text,
-        Err(_) => return (None, 0, false),
-    };
-    let metadata = match serde_json::from_str::<serde_json::Value>(&sidecar_text) {
-        Ok(metadata) => metadata,
-        Err(_) => return (None, 0, false),
-    };
-    let title = metadata
-        .get("title")
-        .and_then(|title| title.as_str())
-        .filter(|title| !title.is_empty())
-        .map(str::to_string);
-    let image_count = metadata
-        .get("images")
-        .and_then(|images| images.as_array())
-        .map_or(0, Vec::len);
-    (title, image_count, true)
-}
-
-fn remove_file_robust(path: &Path) -> std::io::Result<()> {
-    if !path.exists() {
-        return Ok(());
-    }
-    if let Ok(meta) = fs::metadata(path) {
-        if meta.permissions().readonly() {
-            let mut perms = meta.permissions();
-            perms.set_readonly(false);
-            let _ = fs::set_permissions(path, perms);
-        }
-    }
-    for attempt in 0..10 {
-        match fs::remove_file(path) {
-            Ok(_) => return Ok(()),
-            Err(e) if attempt == 9 => return Err(e),
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
-        }
-    }
-    Ok(())
-}
-
-fn remove_dir_contents_and_self(dir: &Path) -> std::io::Result<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if let Ok(meta) = entry.metadata() {
-            if meta.permissions().readonly() {
-                let mut perms = meta.permissions();
-                perms.set_readonly(false);
-                let _ = fs::set_permissions(&path, perms);
-            }
-            if meta.is_dir() {
-                remove_dir_contents_and_self(&path)?;
-            } else {
-                remove_file_robust(&path)?;
-            }
-        }
-    }
-    fs::remove_dir(dir)
-}
-
-fn remove_dir_all_robust(dir: &Path) -> std::io::Result<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for attempt in 0..10 {
-        match remove_dir_contents_and_self(dir) {
-            Ok(_) => return Ok(()),
-            Err(e) if attempt == 9 => return Err(e),
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
-        }
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn move_to_recycle_bin(path: &Path) -> std::io::Result<()> {
-    use windows::core::PCWSTR;
-    use windows::Win32::UI::Shell::{
-        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
-        SHFILEOPSTRUCTW,
-    };
-
-    let path_str = path.to_string_lossy();
-    let clean_path = path_str.strip_prefix(r"\\?\").unwrap_or(&path_str);
-
-    let mut wide: Vec<u16> = clean_path.encode_utf16().collect();
-    wide.push(0);
-    wide.push(0);
-
-    let mut op = SHFILEOPSTRUCTW {
-        hwnd: Default::default(),
-        wFunc: FO_DELETE,
-        pFrom: PCWSTR(wide.as_ptr()),
-        pTo: PCWSTR::null(),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
-        fAnyOperationsAborted: Default::default(),
-        hNameMappings: std::ptr::null_mut(),
-        lpszProgressTitle: PCWSTR::null(),
-    };
-
-    let ret = unsafe { SHFileOperationW(&mut op) };
-    if ret == 0 && !op.fAnyOperationsAborted.as_bool() {
-        Ok(())
-    } else {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            format!("SHFileOperationW failed with return code {ret}"),
-        ))
-    }
+    crate::library::read_library_tree()
 }
 
 #[tauri::command(async)]
@@ -486,15 +258,14 @@ pub async fn remove_directory(path: String) -> Result<(), String> {
 
 fn remove_directory_impl(path: String) -> Result<(), String> {
     let p = Path::new(&path);
-    crate::commands::library::ensure_library_write_allowed(p)?;
+    crate::library::ensure_library_write_allowed(p)?;
     if !p.exists() {
         return Ok(());
     }
 
-    let lib_dir_str = crate::commands::shell::get_library_dir()?;
-    let lib_dir = Path::new(&lib_dir_str);
+    let lib_dir = crate::config::configured_library_dir()?;
 
-    let canonical_lib = fs::canonicalize(lib_dir)
+    let canonical_lib = fs::canonicalize(&lib_dir)
         .map_err(|e| format!("Failed to canonicalize library root: {e}"))?;
     let canonical_target =
         fs::canonicalize(p).map_err(|e| format!("Failed to canonicalize target path: {e}"))?;
@@ -504,15 +275,28 @@ fn remove_directory_impl(path: String) -> Result<(), String> {
     }
 
     #[cfg(windows)]
-    let recycled = move_to_recycle_bin(&canonical_target).is_ok();
+    let recycled = crate::platform::shell::move_to_recycle_bin(&canonical_target).is_ok();
     #[cfg(not(windows))]
     let recycled = false;
 
     if !recycled && canonical_target.exists() {
-        if canonical_target.is_dir() {
-            remove_dir_all_robust(&canonical_target).map_err(|e| e.to_string())?;
-        } else {
-            remove_file_robust(&canonical_target).map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        {
+            if canonical_target.is_dir() {
+                crate::platform::shell::remove_dir_all_robust(&canonical_target)
+                    .map_err(|e| e.to_string())?;
+            } else {
+                crate::platform::shell::remove_file_robust(&canonical_target)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            if canonical_target.is_dir() {
+                fs::remove_dir_all(&canonical_target).map_err(|e| e.to_string())?;
+            } else {
+                fs::remove_file(&canonical_target).map_err(|e| e.to_string())?;
+            }
         }
     }
     Ok(())
@@ -530,29 +314,57 @@ const METADATA_FILENAMES: [&str; 6] = [
 #[tauri::command(async)]
 pub fn find_directory_metadata(dir_path: String) -> Result<Option<DirectoryMetadataResult>, String> {
     let input_path = Path::new(&dir_path);
-    if !input_path.exists() {
+    let Ok(input_meta) = fs::metadata(input_path) else {
         return Ok(None);
-    }
+    };
 
-    let dir = if input_path.is_file() {
+    let dir = if input_meta.is_file() {
         input_path.parent().unwrap_or(Path::new(""))
     } else {
         input_path
     };
 
-    if !crate::commands::library::is_within_library(dir) {
+    if !crate::library::is_within_library(dir) {
         return Ok(None);
     }
 
-    if let Ok(entries) = fs::read_dir(dir) {
-        let entries_vec: Vec<_> = entries.flatten().collect();
+    #[cfg(windows)]
+    {
         for target in &METADATA_FILENAMES {
-            if let Some(entry) = entries_vec.iter().find(|e| {
-                e.file_name()
-                    .to_str()
-                    .is_some_and(|name| name.eq_ignore_ascii_case(target))
-            }) {
-                let meta_path = entry.path();
+            let meta_path = dir.join(target);
+            if let Ok(content) = fs::read_to_string(&meta_path) {
+                return Ok(Some(DirectoryMetadataResult {
+                    meta_path: meta_path.to_string_lossy().into_owned(),
+                    content,
+                    dir_path: dir.to_string_lossy().into_owned(),
+                }));
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        if let Ok(entries) = fs::read_dir(dir) {
+            let mut best: Option<(usize, std::path::PathBuf)> = None;
+            for entry in entries.flatten() {
+                let os_name = entry.file_name();
+                let Some(name) = os_name.to_str() else {
+                    continue;
+                };
+                let Some(rank) = METADATA_FILENAMES
+                    .iter()
+                    .position(|target| name.eq_ignore_ascii_case(target))
+                else {
+                    continue;
+                };
+                if best.as_ref().is_none_or(|(best_rank, _)| rank < *best_rank) {
+                    best = Some((rank, entry.path()));
+                    if rank == 0 {
+                        break;
+                    }
+                }
+            }
+            if let Some((_, meta_path)) = best {
                 if let Ok(content) = fs::read_to_string(&meta_path) {
                     return Ok(Some(DirectoryMetadataResult {
                         meta_path: meta_path.to_string_lossy().into_owned(),
@@ -570,129 +382,3 @@ pub fn find_directory_metadata(dir_path: String) -> Result<Option<DirectoryMetad
 #[cfg(test)]
 #[path = "../tests/directory_tests.rs"]
 mod directory_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn library_nodes_are_single_galleries_without_nested_tree() {
-        let root = std::env::temp_dir().join(format!(
-            "quivit_library_nodes_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let series = root.join("Series");
-        fs::create_dir_all(&series).unwrap();
-        fs::write(
-            series.join("gallery.json"),
-            r#"{"title":"Series Title","images":[{"filename":"Cover.jpg"}]}"#,
-        )
-        .unwrap();
-
-        let nodes = read_library_nodes(&root);
-        assert_eq!(nodes.len(), 1);
-        assert_eq!(nodes[0].name, "Series");
-        assert_eq!(nodes[0].title.as_deref(), Some("Series Title"));
-        assert!(nodes[0].is_gallery);
-        assert_eq!(nodes[0].image_count, 1);
-        assert!(nodes[0].children.is_empty());
-
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn library_nodes_never_include_files_under_subdirectories() {
-        let root = std::env::temp_dir().join(format!(
-            "quivit_library_files_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let provider = root.join("Imgur");
-        let album = provider.join("My Album");
-        fs::create_dir_all(&album).unwrap();
-
-        // Direct raw file under provider root
-        fs::write(provider.join("direct.png"), "image").unwrap();
-
-        // Files inside album
-        fs::write(album.join("001.png"), "placeholder").unwrap();
-        fs::write(album.join("002.png"), "placeholder").unwrap();
-
-        // Without gallery.json: album is not a recognized gallery, so it's skipped
-        let nodes = read_library_nodes(&provider);
-        assert_eq!(nodes.len(), 1);
-        assert_eq!(nodes[0].name, "direct.png");
-        assert!(!nodes[0].is_dir);
-
-        // With gallery.json: album is recognized as a gallery with image_count = 2, children = []
-        fs::write(
-            album.join("gallery.json"),
-            r#"{"title":"My Album","images":[{"filename":"001.png"},{"filename":"002.png"}]}"#,
-        )
-        .unwrap();
-
-        let nodes_with_gallery = read_library_nodes(&provider);
-        assert_eq!(nodes_with_gallery.len(), 2);
-        let gallery_node = nodes_with_gallery.iter().find(|n| n.name == "My Album").unwrap();
-        assert!(gallery_node.is_dir);
-        assert!(gallery_node.is_gallery);
-        assert_eq!(gallery_node.image_count, 2);
-        assert!(gallery_node.children.is_empty());
-
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn test_create_placeholder_files() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("quivit_test_placeholders_{}", std::process::id()));
-        let filenames = vec!["001.png".to_string(), "002.png".to_string()];
-        let res = create_placeholder_files(temp_dir.to_string_lossy().into_owned(), filenames);
-        assert!(res.is_ok());
-
-        assert!(temp_dir.join("001.png").is_file());
-        assert!(temp_dir.join("002.png").is_file());
-        assert_eq!(temp_dir.join("001.png").metadata().unwrap().len(), 0);
-
-        let _ = fs::remove_dir_all(temp_dir);
-    }
-
-    #[test]
-    fn test_remove_file() {
-        let temp_file =
-            std::env::temp_dir().join(format!("quivit_test_remove_{}", std::process::id()));
-        fs::write(&temp_file, "hello").unwrap();
-        assert!(temp_file.is_file());
-
-        let res = remove_file(temp_file.to_string_lossy().into_owned());
-        assert!(res.is_ok());
-        assert!(!temp_file.exists());
-
-        // Deleting non-existent file should succeed as a no-op
-        let res2 = remove_file(temp_file.to_string_lossy().into_owned());
-        assert!(res2.is_ok());
-    }
-
-    #[test]
-    fn test_remove_directory_safety() {
-        let non_existent =
-            std::env::temp_dir().join(format!("quivit_non_existent_{}", std::process::id()));
-        let res = tauri::async_runtime::block_on(remove_directory(
-            non_existent.to_string_lossy().into_owned(),
-        ));
-        assert!(res.is_ok());
-
-        let outside_dir = std::env::temp_dir();
-        let res_outside = tauri::async_runtime::block_on(remove_directory(
-            outside_dir.to_string_lossy().into_owned(),
-        ));
-        assert!(res_outside.is_err());
-    }
-}

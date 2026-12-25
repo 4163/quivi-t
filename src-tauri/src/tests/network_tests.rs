@@ -283,3 +283,59 @@ fn threshold_event_payload_keeps_camel_case_keys() {
         serde_json::json!({"requestId": "page-7", "queueGeneration": 42})
     );
 }
+
+#[test]
+fn cancel_scope_isolates_independent_scopes_and_unscoped_tokens() {
+    let flag = DownloadCancelFlag::new();
+    let gallery_a = flag.token(Some("gallery-a"));
+    let gallery_a_peer = flag.token(Some(" gallery-a "));
+    let raw_b = flag.token(Some("raw-b"));
+    let unscoped = flag.token(None);
+
+    assert!(!gallery_a.is_cancelled());
+    assert!(!gallery_a_peer.is_cancelled());
+    assert!(!raw_b.is_cancelled());
+    assert!(!unscoped.is_cancelled());
+
+    flag.cancel_scope("gallery-a");
+
+    assert!(gallery_a.is_cancelled());
+    assert!(gallery_a_peer.is_cancelled());
+    assert!(!raw_b.is_cancelled());
+    assert!(!unscoped.is_cancelled());
+
+    // A new download started in the cancelled scope after cancel is not cancelled.
+    let gallery_a_next = flag.token(Some("gallery-a"));
+    assert!(!gallery_a_next.is_cancelled());
+
+    // Cancelling an unrelated or unknown scope leaves active tokens intact.
+    flag.cancel_scope("nonexistent-scope");
+    assert!(!gallery_a_next.is_cancelled());
+    assert!(!raw_b.is_cancelled());
+    assert!(!unscoped.is_cancelled());
+}
+
+#[test]
+fn cancel_all_and_blank_scope_cancel_all_active_tokens() {
+    let flag = DownloadCancelFlag::default();
+    let scoped_a = flag.token(Some("gallery-a"));
+    let scoped_b = flag.token(Some("raw-b"));
+    let unscoped = flag.token(None);
+
+    flag.cancel_all();
+
+    assert!(scoped_a.is_cancelled());
+    assert!(scoped_b.is_cancelled());
+    assert!(unscoped.is_cancelled());
+
+    // New tokens issued after cancel_all start uncancelled.
+    let next_scoped = flag.token(Some("gallery-a"));
+    let next_unscoped = flag.token(None);
+    assert!(!next_scoped.is_cancelled());
+    assert!(!next_unscoped.is_cancelled());
+
+    // Empty/whitespace scope delegates to cancel_all for backward compatibility.
+    flag.cancel_scope("   ");
+    assert!(next_scoped.is_cancelled());
+    assert!(next_unscoped.is_cancelled());
+}

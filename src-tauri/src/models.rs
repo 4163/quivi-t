@@ -197,6 +197,15 @@ pub struct LibraryProviderEntry {
     pub nodes: Vec<LibraryNode>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryMoveResult {
+    pub old_path: String,
+    pub library_path: String,
+    pub cleanup_warning: Option<String>,
+    pub watcher_warning: Option<String>,
+}
+
 /// Effective settings folder and how it is laid out. Shown in Options so the
 /// readout always names the folder this run actually uses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
