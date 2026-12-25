@@ -3,8 +3,9 @@ use crate::fs_fixtures::TempDir;
 use image::{DynamicImage, ImageFormat};
 
 fn assert_filename(image: &PreparedImage, bytes: &[u8], extension: &str) {
-    let hash = Sha256::digest(bytes);
-    assert_eq!(image.filename, format!("drop-{hash:x}.{extension}"));
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    assert_eq!(image.hash, hash);
+    assert_eq!(image.filename, format!("drop-{hash}.{extension}"));
 }
 
 fn assert_raster(path: &Path, extension: &str) {
@@ -48,6 +49,32 @@ fn still_and_animated_avif_captures_have_valid_dimensions() {
 }
 
 #[test]
+fn sniff_capture_head_classifies_raster_svg_and_unknown_inputs() {
+    let scratch = TempDir::new();
+    let path = scratch.path().join("capture.bin");
+    let png = DynamicImage::new_rgb8(2, 2);
+    png.save_with_format(&path, ImageFormat::Png).unwrap();
+    assert!(matches!(
+        sniff_capture_head(&mut File::open(&path).unwrap()).unwrap(),
+        CaptureHead::Raster(ImageFormat::Png)
+    ));
+    for content in [b"<svg/>".as_slice(), "\u{feff}  \n<?xml?><svg/>".as_bytes()] {
+        fs::write(&path, content).unwrap();
+        assert!(matches!(
+            sniff_capture_head(&mut File::open(&path).unwrap()).unwrap(),
+            CaptureHead::SvgLike
+        ));
+    }
+    for content in [b"".as_slice(), b"plain text", b"\xff\x80"] {
+        fs::write(&path, content).unwrap();
+        assert!(matches!(
+            sniff_capture_head(&mut File::open(&path).unwrap()).unwrap(),
+            CaptureHead::Unknown
+        ));
+    }
+}
+
+#[test]
 fn header_detection_does_not_accept_arbitrary_bytes_or_validate_truncated_png() {
     let scratch = TempDir::new();
     let path = scratch.path().join("capture.png");
@@ -55,8 +82,19 @@ fn header_detection_does_not_accept_arbitrary_bytes_or_validate_truncated_png() 
     for content in [b"".as_slice(), b"not a picture", b"\xff\x80"] {
         fs::write(&path, content).unwrap();
         assert!(!has_image_header(&path).unwrap());
-        assert!(svg_text(&path).is_err());
-        assert!(prepare(&path, false, None).is_err());
+        assert_eq!(
+            svg_text(&path).err().as_deref(),
+            Some("Dropped content is not a supported image")
+        );
+        let expected_prepare_err = if content.is_empty() {
+            "Dropped image is empty or exceeds the size limit"
+        } else {
+            "Dropped content is not a supported image"
+        };
+        assert_eq!(
+            prepare(&path, false, None).err().as_deref(),
+            Some(expected_prepare_err)
+        );
     }
     fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
     assert!(has_image_header(&path).unwrap());
@@ -87,20 +125,54 @@ fn svg_input_and_sanitized_output_each_have_an_eight_mib_limit() {
     let scratch = TempDir::new();
     let path = scratch.path().join("capture.bin");
     fs::write(&path, b"<svg>\xff").unwrap();
-    assert!(svg_text(&path).is_err());
-    assert!(prepare(&path, false, Some("<svg/>")).is_err());
+    assert_eq!(
+        svg_text(&path).err().as_deref(),
+        Some("Dropped SVG is not valid UTF-8")
+    );
+    assert_eq!(
+        prepare(&path, false, Some("<svg/>")).err().as_deref(),
+        Some("Dropped SVG is not valid UTF-8")
+    );
+
+    // Valid multibyte UTF-8 split across the 64 KiB streaming validation buffer boundary.
+    let mut boundary_svg = b"<svg>".to_vec();
+    boundary_svg.resize(HASH_BUFFER_BYTES - 1, b' ');
+    boundary_svg.extend_from_slice("é".as_bytes());
+    boundary_svg.extend_from_slice(b"</svg>");
+    fs::write(&path, &boundary_svg).unwrap();
+    let image = prepare(&path, false, Some("<svg/>")).unwrap();
+    assert_filename(&image, b"<svg/>", "svg");
+
+    // Truncated multibyte UTF-8 at EOF fails streaming validation.
+    let mut truncated = b"<svg>".to_vec();
+    truncated.resize(HASH_BUFFER_BYTES - 1, b' ');
+    truncated.extend_from_slice(&"é".as_bytes()[..1]);
+    fs::write(&path, &truncated).unwrap();
+    assert_eq!(
+        prepare(&path, false, Some("<svg/>")).err().as_deref(),
+        Some("Dropped SVG is not valid UTF-8")
+    );
 
     let mut text = String::from("<svg/>");
-    text.push_str(&" ".repeat(8 * 1024 * 1024 - text.len()));
+    text.push_str(&" ".repeat(MAX_SVG_BYTES - text.len()));
     fs::write(&path, &text).unwrap();
     assert_eq!(svg_text(&path).unwrap().unwrap(), text);
     let image = prepare(&path, false, Some(&text)).unwrap();
     assert_filename(&image, text.as_bytes(), "svg");
     text.push(' ');
-    assert!(prepare(&path, false, Some(&text)).is_err());
+    assert_eq!(
+        prepare(&path, false, Some(&text)).err().as_deref(),
+        Some("Dropped SVG was rejected")
+    );
     fs::write(&path, &text).unwrap();
-    assert!(svg_text(&path).is_err());
-    assert!(prepare(&path, false, Some("<svg/>")).is_err());
+    assert_eq!(
+        svg_text(&path).err().as_deref(),
+        Some("Dropped SVG exceeds the 8 MiB limit")
+    );
+    assert_eq!(
+        prepare(&path, false, Some("<svg/>")).err().as_deref(),
+        Some("Dropped SVG exceeds the 8 MiB limit")
+    );
 }
 
 #[test]
