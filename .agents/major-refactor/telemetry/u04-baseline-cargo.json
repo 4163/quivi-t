@@ -1,0 +1,31 @@
+{
+  "command": "cargo test --manifest-path src-tauri/Cargo.toml",
+  "passed": 325,
+  "failed": 0,
+  "ignored": 0,
+  "duration_ms": 9304,
+  "test_exec_s": 6.9,
+  "s11_tests": {
+    "pre_existing": 12,
+    "added": 45,
+    "passed": 57,
+    "previews_host": 16,
+    "previews_avif": 10,
+    "previews_decoders": 6,
+    "previews_archive": 11,
+    "previews_image_pane": 4,
+    "previews_registration": 6,
+    "registry": 4,
+    "icons_read_only": 5
+  },
+  "temp_previews_dirs": {
+    "before": 408,
+    "after": 408,
+    "delta": 0
+  },
+  "proxy_dll": {
+    "path": "src-tauri/target/debug/build/tauri-app-83467f9a9a523caa/out/quivit-thumbnail-proxy.dll",
+    "bytes": 200192,
+    "built": true
+  }
+}

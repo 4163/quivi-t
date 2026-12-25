@@ -1,7 +1,7 @@
 # Telemetry comparisons
 
 Branch: `refactor/decoupling-and-perf`
-Status: U01, U02, and U03 Telemetry B complete (`[-]`, U03 awaiting Commit gate B). Units `U04` through `U11` await Telemetry A.
+Status: U01, U02, and U03 Telemetry B complete (`[-]`, U03 awaiting Commit gate B). `U04` Telemetry A complete (`[-]`, awaiting Commit gate A). Units `U05` through `U11` await Telemetry A.
 
 This ledger tracks pre-refactor (Telemetry A) and post-refactor (Telemetry B) measurements for every execution unit in [roadmap.md](../roadmap.md). No unit moves past Telemetry B until baseline and post JSON files exist on disk, every parity gate passes, and every measured delta meets or beats its target with zero regressions.
 
@@ -36,7 +36,7 @@ Commit gate rule per unit:
 | `U01` | `be-core-windows-config` | S08 | `S08-01` to `S08-21` | None | None | Telemetry B `[-]` |
 | `U02` | `be-media-archives-protocol` | S09 | `S09-01` to `S09-10` | `U01` | None | Telemetry B `[-]` |
 | `U03` | `be-fs-library-network-drop` | S10 | `S10-01` to `S10-14` | `U01`, `U02` | None | Telemetry B `[-]` |
-| `U04` | `be-previews-registry` | S11 | `S11-01` to `S11-10` | `U02`, `U03` | `U05` | Pending |
+| `U04` | `be-previews-registry` | S11 | `S11-01` to `S11-10` | `U02`, `U03` | `U05` | Telemetry A `[-]` |
 | `U05` | `fe-core-fs-workspace` | S01 | `S01-01` to `S01-19` | `U01`, `U03` | `U04` | Pending |
 | `U06` | `fe-shell-css-chrome` | S02 | `S02-01` to `S02-12` | `U04`, `U05` | None | Pending |
 | `U07` | `fe-options-metadata` | S03 | `S03-01` to `S03-10` | `U05`, `U06` | `U08` to `U11` | Pending |
@@ -59,7 +59,7 @@ All nine modules flagged with zero unit test coverage in Stage 1 close during Te
 | `src-tauri/src/commands/animation.rs` | `U02` | `src-tauri/src/tests/animation_tests.rs` via `#[path]` plus `03-viewer`, `04-archives` E2E and `diagnose -- manhwa-width-span` | Telemetry B `[-]` |
 | `src-tauri/src/image_import.rs` | `U03` | `src-tauri/src/tests/image_import_tests.rs` via `#[path]` plus `07-os-integration` E2E | Telemetry B `[-]` |
 | `src-tauri/src/commands/drop.rs` and `platform/drop.rs` | `U03` | `src-tauri/src/tests/drop_tests.rs` via `#[path]` plus `07-os-integration` E2E | Telemetry B `[-]` |
-| `src-tauri/src/commands/registry.rs` | `U04` | `src-tauri/src/tests/registry_tests.rs` via `#[path]` (0 HKCU writes), `mocha/previewPlayer.test.js`, plus `06-configuration` and `07-os-integration` E2E | Pending |
+| `src-tauri/src/commands/registry.rs` | `U04` | `src-tauri/src/tests/registry_tests.rs` via `#[path]` (0 HKCU writes), `mocha/previewPlayer.test.js`, plus `06-configuration` and `07-os-integration` E2E | Telemetry A `[-]` |
 
 ## Global parity gates
 
@@ -263,18 +263,28 @@ Depends on: `U02`, `U03`. Parallel with: `U05`.
 - Add `mocha/previewPlayer.test.js` testing `preview_player.js` (SVG length parsing, frame duration/`MIN_REPLAY_HOLD_MS`, single `/media` fetch, `ImageDecoder` fallback to `showNative`, specific error surfacing, `Blob` URL revocation, classic `<script defer>` WebView2 compatibility).
 - Expand `07-os-integration.e2e.js` to verify all 22 `SUPPORTED_FORMATS`, `get_native_icon`, and `invalidate_native_icon_cache`; expand `06-configuration.e2e.js` File Types tab `sync_preview_associations` no-op under `QUIVIT_E2E_SUITE`.
 
+### Baseline observations
+
+All four suites pass on the pre-refactor U04 tree. Cargo reports 325 passes and 0 failures in 9304 ms (6.90 s test execution), including 57 S11 tests (`previews` 53, `registry` 4; 12 pre-existing and 45 added) and 5 read-only `icons` tests. `quivit-thumbnail-proxy.dll` (200192 bytes) is built in `src-tauri/target/debug/build/tauri-app-83467f9a9a523caa/out/`. `%TEMP%\quivit-previews-test-*` stays at 408 before and 408 after the run (0 newly leaked directories; the 408 directories predate the RAII `TempDir` guard).
+
+Mocha reports 343 passes and 0 failures in 5844 ms, including 31 tests in `mocha/previewPlayer.test.js` and 5 in `mocha/diagnosticsContract.test.js`. The 312 baseline tests outside `previewPlayer.test.js` reflect the 4 tests added after U03. In `previewPlayer.test.js`, static raster fallback and SVG both perform 2 `/media` loads (`fetch` and `img.src`).
+
+Desktop E2E runs under `--agent` de-elevation because the shell is elevated, using WebView2 159.0.4402.78. `06-configuration.e2e.js` passes 4/4 in 34810 ms (5.2 s spec run), confirming all 22 File Types checkboxes load status titles and `sync_preview_associations` runs as a no-op under `QUIVIT_E2E_SUITE`. `07-os-integration.e2e.js` passes 5/5 in 21182 ms (969 ms spec run), covering all 22 `SUPPORTED_FORMATS` from `get_format_status`, small and large `get_native_icon` responses, and `invalidate_native_icon_cache`.
+
+Three baseline behaviors in the live code are pinned by the new tests. First, `sort_tree` in `com_server.rs` orders files before folders (`right.is_file.cmp(&left.is_file)`), naturally sorted within each group. Second, `com_server.rs:1017` `is_dark_color` compares RGB sum with `< 384`, while `image_pane.rs:374` and `image_pane.rs:561` compare with `> 384`, so an exact sum of `384` (RGB `128,128,128`) resolves as light in `com_server.rs` and dark in `image_pane.rs`. Third, `preview_player.js` hits `/media` twice on SVG and static raster paths.
+
 ### Comparison table
 
 | Metric or invariant | Baseline (Telemetry A) | Post (Telemetry B) | Pass criterion | Verdict |
 |---|---|---|---|---|
-| Cargo tests (`previews`, `registry`) and `build.rs` proxy DLL build | Pending (12 pre-existing) | Pending | 100% pass; 0 leaked `%TEMP%\quivit-previews-test-*` dirs; `quivit-thumbnail-proxy.dll` compiles cleanly | Pending |
-| Mocha `previewPlayer.test.js` `/media` fetches per static raster or SVG | 2 fetches (double `media.to_vec()`) | Pending | 1 `/media` fetch; 0 unrevoked `Blob` URLs on reload/close; fallback to `showNative` works | Pending |
-| Release `QuiviT-preview.log` trace writes per thumbnail/preview call | 3 to 10 sync file opens per call | Pending | 0 trace writes when release-gated and `QUIVIT_PREVIEW_LOG` unset; error log capped at 1 MiB | Pending |
-| `archive_render.rs` per-frame `CreateSolidBrush`/`CreatePen` calls | 10 to 15 GDI allocs/frame + double `WM_ERASEBKGND` paint | Pending | 0 `CreateSolidBrush`/`CreatePen` in `archive_render.rs`; `WM_ERASEBKGND` returns `LRESULT(1)` | Pending |
-| `thumb_decoders` SVG premultiply roundtrip and `rgba_from_pixels` allocs | Divide-then-multiply + geometric `Flatten` realloc | Pending | Premultiplied direct R/B swap (0 division); single `Vec::with_capacity` in `rgba_from_pixels` | Pending |
-| `thumb_server` concurrency and `thumb_proxy` unsupported-IID gating | STA + global `DECODE_LOCK`; spawns server before IID check | Pending | MTA + bounded semaphore (2 to 4); `E_NOINTERFACE` before `CoCreateInstance`; `IStream::Stat` pre-size | Pending |
-| Startup `host.rs` and `provision_format_icons` disk I/O | Full EXE heap read + unconditional rewrite + 22 `.ico` byte reads | Pending | 64 KiB streaming hash; skip-copy on matching EXE; 0 duplicate `proxy.dll` hash; stamp-gated `.ico` fast path | Pending |
-| COM safety and dead IPC removal | 5 `.lock().unwrap()` in COM; `get_preview_diagnostics`, `register_associations`, `PreviewDiagnostic` present | Pending | 0 `.lock().unwrap()` across COM; `WM_NCDESTROY` clears `GWLP_USERDATA`; dead IPCs/struct removed; all 6 active S11 IPCs pass E2E | Pending |
+| Cargo tests (`previews`, `registry`) and `build.rs` proxy DLL build | 325/325 passed overall (`9304ms`, `6.90s` test exec). S11 has 57 passes (`host` 16, `avif` 10, `decoders` 6, `archive` 11, `image_pane` 4, `registration` 6, `registry` 4; 12 pre-existing + 45 added). 0 new `%TEMP%\quivit-previews-test-*` leaks (`408` before, `408` after). `quivit-thumbnail-proxy.dll` present (200192 bytes) | Pending | 100% pass; 0 leaked `%TEMP%\quivit-previews-test-*` dirs; `quivit-thumbnail-proxy.dll` compiles cleanly | Pending |
+| Mocha `previewPlayer.test.js` `/media` fetches per static raster or SVG | 343/343 passed overall (`5844ms`; `previewPlayer.test.js` 31/31, `diagnosticsContract.test.js` 5/5). 2 `/media` loads per static raster and SVG (`fetch` plus `img.src`) | Pending | 1 `/media` fetch; 0 unrevoked `Blob` URLs on reload/close; fallback to `showNative` works | Pending |
+| Release `QuiviT-preview.log` trace writes per thumbnail/preview call | Uninstrumented baseline; 3 to 10 sync file opens per call by source inspection | Pending | 0 trace writes when release-gated and `QUIVIT_PREVIEW_LOG` unset; error log capped at 1 MiB | Pending |
+| `archive_render.rs` per-frame `CreateSolidBrush`/`CreatePen` calls | Source inspection: 10 to 15 GDI allocs/frame plus double `WM_ERASEBKGND` paint; `sort_tree` orders files before folders | Pending | 0 `CreateSolidBrush`/`CreatePen` in `archive_render.rs`; `WM_ERASEBKGND` returns `LRESULT(1)` | Pending |
+| `thumb_decoders` SVG premultiply roundtrip and `rgba_from_pixels` allocs | Source inspection: divide-then-multiply plus geometric `Flatten` realloc; `decoders` 6/6 passed | Pending | Premultiplied direct R/B swap (0 division); single `Vec::with_capacity` in `rgba_from_pixels` | Pending |
+| `thumb_server` concurrency and `thumb_proxy` unsupported-IID gating | Source inspection: STA plus global `DECODE_LOCK`; spawns server before IID check | Pending | MTA plus bounded semaphore (2 to 4); `E_NOINTERFACE` before `CoCreateInstance`; `IStream::Stat` pre-size | Pending |
+| Startup `host.rs` and `provision_format_icons` disk I/O | Source inspection: full EXE heap read plus unconditional rewrite plus 22 `.ico` byte reads; `host` 16/16 passed | Pending | 64 KiB streaming hash; skip-copy on matching EXE; 0 duplicate `proxy.dll` hash; stamp-gated `.ico` fast path | Pending |
+| COM safety and dead IPC removal | 5 `.lock().unwrap()` in COM; `get_preview_diagnostics`, `register_associations`, `PreviewDiagnostic` present; `com_server.rs` `< 384` vs `image_pane.rs` `> 384` luminance boundary; E2E `06-configuration` 4/4 (`34810ms`), `07-os-integration` 5/5 (`21182ms`) | Pending | 0 `.lock().unwrap()` across COM; `WM_NCDESTROY` clears `GWLP_USERDATA`; dead IPCs/struct removed; all 6 active S11 IPCs pass E2E | Pending |
 
 ---
 

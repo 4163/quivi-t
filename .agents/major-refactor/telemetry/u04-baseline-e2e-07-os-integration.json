@@ -1,0 +1,13 @@
+{
+  "command": "npm run e2e -- --agent --spec e2e/specs/07-os-integration.e2e.js",
+  "passed": 5,
+  "failed": 0,
+  "duration_ms": 21182,
+  "spec_seconds": 0.969,
+  "webview2_version": "159.0.4402.78",
+  "log": "e2e/.agent-logs/e2e-agent-2026-12-25T22-22-45-014Z.log",
+  "checks": [
+    "get_format_status returns all 22 SUPPORTED_FORMATS entries with ext and boolean registered",
+    "get_native_icon serves small and large data:image/png;base64, icons and rebuilds after invalidate_native_icon_cache"
+  ]
+}

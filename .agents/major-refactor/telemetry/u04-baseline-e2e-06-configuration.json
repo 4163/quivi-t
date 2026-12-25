@@ -1,0 +1,13 @@
+{
+  "command": "npm run e2e -- --agent --spec e2e/specs/06-configuration.e2e.js",
+  "passed": 4,
+  "failed": 0,
+  "duration_ms": 34810,
+  "spec_seconds": 5.2,
+  "webview2_version": "159.0.4402.78",
+  "log": "e2e/.agent-logs/e2e-agent-2026-12-25T22-22-07-320Z.log",
+  "checks": [
+    "File Types tab renders 22 .assoc-checkbox entries with loaded format status titles",
+    "sync_preview_associations runs as a no-op under QUIVIT_E2E_SUITE with no error status"
+  ]
+}
