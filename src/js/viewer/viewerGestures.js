@@ -274,6 +274,16 @@ export function createViewerGestures(viewportState, panBy) {
     }
   }
 
+  // Pan and mouse-bound shortcuts preventDefault on mousedown, which also cancels
+  // the native focus change, so release outside text fields by hand.
+  function _blurOutsideTextEntry(viewportEl) {
+    const active = document.activeElement;
+    if (!active || viewportEl.contains(active)) return;
+    const tag = active.tagName;
+    const isTextEntry = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable;
+    if (isTextEntry) active.blur();
+  }
+
   function _onMouseDown(e) {
     if (document.querySelector('#menubar .menu-item.open')) return;
     if (!_isMouseOverViewportNow()) return;
@@ -314,6 +324,7 @@ export function createViewerGestures(viewportState, panBy) {
       _lastMouseY = e.clientY;
       _showCursor();
       _armIdleCursorTimer();
+      _blurOutsideTextEntry(viewport);
       _onMouseDown(e);
     });
     viewport.addEventListener('contextmenu', (e) => {

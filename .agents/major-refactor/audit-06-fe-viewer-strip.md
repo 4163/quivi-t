@@ -6,7 +6,7 @@ Baseline checks run during Stage 3: `npm run mocha` passed with 308 passing test
 
 ## File coverage ledger
 
-All 8 owned files (5,886 lines total) are accounted for. Zero files are purely Cohesive because every file carries at least one verified compliance, decoupling, or performance issue.
+All 8 owned files (6,097 lines total) are accounted for. Zero files are purely Cohesive because every file carries at least one verified compliance, decoupling, or performance issue.
 
 | File | Lines | Status | Finding IDs |
 | --- | ---: | --- | --- |
@@ -14,7 +14,7 @@ All 8 owned files (5,886 lines total) are accounted for. Zero files are purely C
 | `src/js/viewer/manhwaStrip.js` | 3,153 | Findings | `S06-04`, `S06-05`, `S06-06` |
 | `src/js/viewer/viewerAudio.js` | 288 | Findings | `S06-07` |
 | `src/js/viewer/manhwaAudio.js` | 281 | Findings | `S06-08` |
-| `src/js/viewer/viewerGestures.js` | 375 | Findings | `S06-09` |
+| `src/js/viewer/viewerGestures.js` | 386 | Findings | `S06-09` |
 | `src/js/services/viewerMath.js` | 820 | Findings | `S06-10` |
 | `src/js/viewer/icoCells.js` | 57 | Findings | `S06-11` |
 | `src/js/viewer/viewer.js` | 119 | Findings | `S06-12` |
@@ -163,18 +163,18 @@ Route `cancel_width_scan` and `manhwa-max-width` through `FsUtils` (Sync F), rem
 
 ### S06-09 [Blocking] [Agreed] Foreign DOM reach-in, E2E test-ID leak, `activeKeys` race, and 60Hz in-window IPC polling in `viewerGestures.js`
 
-**Location:** `src/js/viewer/viewerGestures.js:2, 6-9, 45-70, 87, 96, 157-160, 192-264, 278, 310, 328-333, 350, 372-373`
+**Location:** `src/js/viewer/viewerGestures.js:2, 6-9, 45-70, 87, 96, 157-160, 192-264, 279-285, 288, 320, 327, 339-344, 361, 383-384`
 
 **Evidence.**
 
-1. **Cross-module and foreign DOM reach-in plus E2E ID leak (`:2, 49-66, 278, 350`).** Imports mutable `activeKeys` from `../shortcuts.js` and relies on `setTimeout(..., 0)` (`:350`) to race `shortcuts.js`'s `keydown` listener. Queries `#drop-overlay`, `#password-overlay`, `#menubar .menu-item.open`, `#file-panel`, `#statusbar`, and `#quivit-recorder-badge` (leaking an E2E recorder shim ID into production `src/`), while omitting `#url-overlay` so cursor auto-hide and pan remain active when the URL prompt is open.
+1. **Cross-module and foreign DOM reach-in plus E2E ID leak (`:2, 49-66, 288, 361`).** Imports mutable `activeKeys` from `../shortcuts.js` and relies on `setTimeout(..., 0)` (`:361`) to race `shortcuts.js`'s `keydown` listener. Queries `#drop-overlay`, `#password-overlay`, `#menubar .menu-item.open`, `#file-panel`, `#statusbar`, and `#quivit-recorder-badge` (leaking an E2E recorder shim ID into production `src/`), while omitting `#url-overlay` so cursor auto-hide and pan remain active when the URL prompt is open.
 2. **60Hz IPC cursor polling while inside the window (`:192-264`).** Holding a keyboard pan key runs `setInterval(_pollCursor, 16)` calling Tauri `window.cursorPosition()` 60 times per second even while the cursor is inside the window, where DOM `mousemove` is authoritative and lines 248 to 250 discard the IPC result.
-3. **Hot-path timer, state, and DOM churn (`:58, 87, 96, 328-333`).** Every `pointermove` pixel resets `setTimeout` and calls `Core.getState()` twice (`_isAutoHideEnabled` and `_getDelayMs`). `#viewport` is re-queried by ID inside `_isMouseOverViewportNow`, `_showCursor`, and `_hideCursor`. Global `window` listeners (`:132, 345-368`) have no teardown and stay active in detached `?surface=fileList`.
-4. **Dead variables and exports (`:6-9, 157-160, 372-373`).** `_panStartX`, `_panStartY`, `_panOriginTx`, and `_panOriginTy` are write-only. Returned `showCursor` and `hideCursor` have 0 callers.
+3. **Hot-path timer, state, and DOM churn (`:58, 87, 96, 339-344`).** Every `pointermove` pixel resets `setTimeout` and calls `Core.getState()` twice (`_isAutoHideEnabled` and `_getDelayMs`). `#viewport` is re-queried by ID inside `_isMouseOverViewportNow`, `_showCursor`, and `_hideCursor`. Global `window` listeners (`:132, 356-379`) have no teardown and stay active in detached `?surface=fileList`.
+4. **Dead variables and exports (`:6-9, 157-160, 383-384`).** `_panStartX`, `_panStartY`, `_panOriginTx`, and `_panOriginTy` are write-only. Returned `showCursor` and `hideCursor` have 0 callers.
 
-**Fix.** Inject `isViewportInteractive(x, y)`, `isMenuOpen()`, and pan-key query callbacks from `viewer.js` / `main.js` (checking `[data-ui]` and covering `#url-overlay` alongside other overlays, removing `#quivit-recorder-badge` and the `setTimeout(..., 0)` race while staying compatible with S01 `shortcuts.js` `activeKeys` under R4). Cache the `#viewport` element and `hide_cursor_delay_sec` on config load. Start Tauri `cursorPosition()` polling only when the cursor leaves the window during active key-pan and stop on `mouseenter`. Add a `dispose()` teardown (and skip initialization in `?surface=fileList` via `initViewer()`), and delete the dead variables and exports.
+**Fix.** Inject `isViewportInteractive(x, y)`, `isMenuOpen()`, and pan-key query callbacks from `viewer.js` / `main.js` (checking `[data-ui]` and covering `#url-overlay` alongside other overlays, removing `#quivit-recorder-badge` and the `setTimeout(..., 0)` race while staying compatible with S01 `shortcuts.js` `activeKeys` under R4). Cache the `#viewport` element and `hide_cursor_delay_sec` on config load, and preserve `_blurOutsideTextEntry(viewport)` (`:279-285, 327`) on `#viewport` `mousedown` before the `isMenuOpen()` and `isViewportInteractive()` pan guards so outside text fields release focus without blurring inputs inside `#viewport`. Start Tauri `cursorPosition()` polling only when the cursor leaves the window during active key-pan and stop on `mouseenter`. Add a `dispose()` teardown (and skip initialization in `?surface=fileList` via `initViewer()`), and delete the dead variables and exports.
 
-**Telemetry A and B.** Mocha unit tests for gesture pan state, cursor auto-hide timer caching, and outside-window-only cursor polling. E2E `03-viewer.e2e.js` verifies viewport pan and cursor auto-hide behavior plus detached `?surface=fileList` listener isolation.
+**Telemetry A and B.** Mocha unit tests for gesture pan state, cursor auto-hide timer caching, outside-window-only cursor polling, and `_blurOutsideTextEntry` (runs before `isMenuOpen()` and `isViewportInteractive()` guards, blurs outside text inputs, and keeps inside-`#viewport` inputs focused). E2E `03-viewer.e2e.js` verifies viewport pan, cursor auto-hide, outside text-entry blur on viewport `mousedown`, and detached `?surface=fileList` listener isolation.
 
 ---
 
@@ -251,7 +251,7 @@ All seams align with `.agents/major-refactor/cross-split-seams.md` (`#116` and `
 - **Telemetry A additions (before production edits):**
   - `mocha/mediaAudioState.test.js`: disk and archive track cache keys, single-to-manhwa preference persistence, silent-slot toggle guard, volume clamping/stepping, and manhwa-active audio reset.
   - `mocha/viewerBridge.test.js`: pure bridge retirement state machine covering rapid A to B to A reclamation, async ICO decode gating, video to image parking, and cancellable double-rAF release.
-  - `mocha/viewerStripLogic.test.js`: adaptive 45ms debounce cadence, `_admitCompleted` `_mountInFlight` index remapping (insert above and below), zoom-out single-pass dimension update, reflow-free pill coordinate math, and outside-window-only gesture cursor polling.
+  - `mocha/viewerStripLogic.test.js`: adaptive 45ms debounce cadence, `_admitCompleted` `_mountInFlight` index remapping (insert above and below), zoom-out single-pass dimension update, reflow-free pill coordinate math, outside-window-only gesture cursor polling, and `_blurOutsideTextEntry` outside-input blur vs inside-`#viewport` focus preservation.
   - Expand `mocha/viewerMath.test.js`: `DEFAULT_FIT_MODE` seam, `computeSlotHue`, `subscribe()` unsubscribe, and `viewerPipelineProbe.js:19-20` `calc(-50% + <num>px)` parser unit check (R4).
 - **Telemetry B updates and assertions (after production edits):**
   - Update `mocha/diagnosticsContract.test.js:68-98` to scan extracted `manhwa/{stripPool,stripDecodeQueue,stripLayout}.js` and `viewerBridge.js` (R4).
@@ -265,6 +265,7 @@ All seams align with `.agents/major-refactor/cross-split-seams.md` (`#116` and `
   - Detached `?surface=fileList` parity confirming viewer pools, strip, and gesture listeners do not initialize in the detached file list window.
   - Single-view disk and archive MP4 audio unmute, volume persistence across manhwa toggle, and immediate silence on manhwa entry.
   - Rapid A to B to A image navigation and video to image transitions with 0 missing images and empty `#viewer-bridge-layer`.
+  - Viewport `mousedown` blurs outside text inputs (such as `#file-panel-search`) while keeping inputs inside `#viewport` focused.
 - **Telemetry B verification:** Re-run all 3 specs confirming 1:1 UX parity and zero regressions.
 
 ### 3. Replay diagnostics (`npm run diagnose -- <scenario>`)
