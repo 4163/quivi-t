@@ -1,10 +1,7 @@
-use crate::platform::temp_archive::{
-    deduplicate_candidate_archives, parse_7z_folder_history, parse_7z_window_title,
-    parse_bandizip_archive_name, parse_bandizip_window_title, parse_peazip_window_title,
-    parse_temp_engine, parse_winrar_window_title, select_sevenzip_live_candidates,
-    sevenzip_creator_pid_low12, TempEngine,
-};
+use super::*;
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::RwLock;
 
 #[test]
 fn required_fixture_opens_with_root_and_nested_entries() {
@@ -28,7 +25,6 @@ fn required_fixture_opens_with_root_and_nested_entries() {
 
 #[test]
 fn winzip_and_peazip_match_relative_paths_sizes_and_case() {
-    use crate::platform::temp_archive::{match_candidate_origin, CandidateArchive};
     let fixture = fixture_archive_string();
     let result = crate::archives::ArchiveCache::new(8)
         .prepare_archive(&fixture, None)
@@ -84,7 +80,6 @@ fn winzip_and_peazip_match_relative_paths_sizes_and_case() {
 #[test]
 fn relative_path_matching_skips_directory_entries() {
     use crate::models::{ArchiveReadResult, FileEntry};
-    use crate::platform::temp_archive::{match_candidate_origin, CandidateArchive};
     let mut directory = FileEntry::new_archive_entry(
         "folder".into(),
         "folder".into(),
@@ -120,7 +115,6 @@ fn relative_path_matching_skips_directory_entries() {
 
 #[test]
 fn explorer_matcher_consumes_entry_context_before_discovery_prefilter() {
-    use crate::platform::temp_archive::{match_candidate_origin, CandidateArchive};
     let fixture = fixture_archive_string();
     let result = crate::archives::ArchiveCache::new(8)
         .prepare_archive(&fixture, None)
@@ -135,7 +129,6 @@ fn explorer_matcher_consumes_entry_context_before_discovery_prefilter() {
 
 #[test]
 fn candidate_dedup_preserves_distinct_archives_and_prioritizes_context() {
-    use crate::platform::temp_archive::CandidateArchive;
     let engine = TempEngine::WinZip {
         rel_entry: "cover.png".into(),
     };
@@ -156,7 +149,6 @@ fn candidate_dedup_preserves_distinct_archives_and_prioritizes_context() {
 
 #[test]
 fn sevenzip_conflict_stays_closed_after_later_duplicate() {
-    use crate::platform::temp_archive::CandidateArchive;
     let path = fixture_archive_path();
     let engine = TempEngine::SevenZip {
         filename: "cover.png".into(),
@@ -205,7 +197,7 @@ fn cache_resolver_rejects_non_temp_input_without_live_discovery() {
     let mut cache = crate::archives::ArchiveCache::new(8);
     for path in [&fixture, r"C:\ordinary\missing.png", ""] {
         assert_eq!(
-            crate::platform::temp_archive::resolve_temp_origin_with_cache(path, &mut cache)
+            resolve_temp_origin_with_cache(path, &mut cache)
                 .unwrap(),
             None
         );
@@ -483,11 +475,11 @@ fn test_match_candidate_origin_subfolder_and_root() {
     };
 
     // 1. When subfolder is "New folder", matches entry in "New folder"
-    let cand_sub = crate::platform::temp_archive::CandidateArchive::with_subfolder(
+    let cand_sub = CandidateArchive::with_subfolder(
         PathBuf::from(&fixture),
         Some("New folder".to_string()),
     );
-    let origin_sub = crate::platform::temp_archive::match_candidate_origin(
+    let origin_sub = match_candidate_origin(
         &cand_sub,
         &engine,
         0,
@@ -502,11 +494,11 @@ fn test_match_candidate_origin_subfolder_and_root() {
     );
 
     // 2. When subfolder is "" (explicit root), matches entry at root
-    let cand_root = crate::platform::temp_archive::CandidateArchive::with_subfolder(
+    let cand_root = CandidateArchive::with_subfolder(
         PathBuf::from(&fixture),
         Some(String::new()),
     );
-    let origin_root = crate::platform::temp_archive::match_candidate_origin(
+    let origin_root = match_candidate_origin(
         &cand_root,
         &engine,
         0,
@@ -521,8 +513,8 @@ fn test_match_candidate_origin_subfolder_and_root() {
     );
 
     // 3. When known_subfolder is None and ambiguous duplicates exist, returns None (fails closed)
-    let cand_none = crate::platform::temp_archive::CandidateArchive::new(PathBuf::from(&fixture));
-    let origin_none = crate::platform::temp_archive::match_candidate_origin(
+    let cand_none = CandidateArchive::new(PathBuf::from(&fixture));
+    let origin_none = match_candidate_origin(
         &cand_none,
         &engine,
         0,
@@ -545,14 +537,14 @@ fn test_deduplicate_and_subfolder_override() {
 
     // When known_subfolder is Some("") (root) but subfolder_index is Some(0),
     // subfolder_index should take precedence and resolve to "New folder"
-    let mut cand = crate::platform::temp_archive::CandidateArchive::with_subfolder(
+    let mut cand = CandidateArchive::with_subfolder(
         PathBuf::from(&fixture),
         Some(String::new()),
     );
     cand.subfolder_index = Some(0);
 
     let origin =
-        crate::platform::temp_archive::match_candidate_origin(&cand, &engine, 0, &archive_result);
+        match_candidate_origin(&cand, &engine, 0, &archive_result);
     assert_eq!(
         origin,
         Some(crate::models::TempArchiveOrigin {
@@ -568,13 +560,13 @@ fn test_explorer_entry_matching_uses_relative_path() {
 
     let mut cache = crate::archives::ArchiveCache::new(50);
     let archive_result = cache.prepare_archive(&fixture, None).unwrap();
-    let candidate = crate::platform::temp_archive::CandidateArchive::new(PathBuf::from(&fixture));
+    let candidate = CandidateArchive::new(PathBuf::from(&fixture));
 
     let nested_engine = TempEngine::WindowsExplorer {
         archive_filename: "zip.zip".to_string(),
         rel_entry: "New folder/export_1785518835803.apng".to_string(),
     };
-    let nested_origin = crate::platform::temp_archive::match_candidate_origin(
+    let nested_origin = match_candidate_origin(
         &candidate,
         &nested_engine,
         0,
@@ -592,7 +584,7 @@ fn test_explorer_entry_matching_uses_relative_path() {
         archive_filename: "zip.zip".to_string(),
         rel_entry: "export_1785518835803.apng".to_string(),
     };
-    let root_origin = crate::platform::temp_archive::match_candidate_origin(
+    let root_origin = match_candidate_origin(
         &candidate,
         &root_engine,
         0,
@@ -624,7 +616,7 @@ fn test_7z_folder_history_dedup_and_subfolder_match() {
 
     // Add a live window candidate representing root view
     candidates.push(
-        crate::platform::temp_archive::CandidateArchive::with_subfolder(
+        CandidateArchive::with_subfolder(
             PathBuf::from(&fixture),
             Some(String::new()),
         ),
@@ -643,7 +635,7 @@ fn test_7z_folder_history_dedup_and_subfolder_match() {
 
     let mut cache = crate::archives::ArchiveCache::new(50);
     let archive_result = cache.prepare_archive(&fixture, None).unwrap();
-    let origin_root = crate::platform::temp_archive::match_candidate_origin(
+    let origin_root = match_candidate_origin(
         &deduped[0],
         &engine,
         0,
@@ -660,7 +652,7 @@ fn test_7z_folder_history_dedup_and_subfolder_match() {
     // When live window is in "New folder"
     let mut cand_sub = deduped[0].clone();
     cand_sub.known_subfolder = Some("New folder".to_string());
-    let origin_sub = crate::platform::temp_archive::match_candidate_origin(
+    let origin_sub = match_candidate_origin(
         &cand_sub,
         &engine,
         0,
@@ -689,11 +681,11 @@ fn test_winrar_window_title_and_subfolder_match() {
     // 1. Root window title "zip.zip - WinRAR" -> matches root entry
     let sub_root = parse_winrar_window_title("zip.zip - WinRAR");
     assert_eq!(sub_root, Some(String::new()));
-    let cand_root = crate::platform::temp_archive::CandidateArchive::with_subfolder(
+    let cand_root = CandidateArchive::with_subfolder(
         PathBuf::from(&fixture),
         sub_root,
     );
-    let origin_root = crate::platform::temp_archive::match_candidate_origin(
+    let origin_root = match_candidate_origin(
         &cand_root,
         &engine,
         0,
@@ -710,11 +702,11 @@ fn test_winrar_window_title_and_subfolder_match() {
     // 2. Subfolder window title "zip.zip\New folder - WinRAR" -> matches subfolder entry
     let sub_folder = parse_winrar_window_title(r"zip.zip\New folder - WinRAR");
     assert_eq!(sub_folder, Some("New folder".to_string()));
-    let cand_folder = crate::platform::temp_archive::CandidateArchive::with_subfolder(
+    let cand_folder = CandidateArchive::with_subfolder(
         PathBuf::from(&fixture),
         sub_folder,
     );
-    let origin_folder = crate::platform::temp_archive::match_candidate_origin(
+    let origin_folder = match_candidate_origin(
         &cand_folder,
         &engine,
         0,
@@ -748,11 +740,11 @@ fn test_nanazip_window_title_and_subfolder_match() {
         parse_7z_window_title(&root_title).expect("failed to parse NanaZip root title");
     assert_eq!(arc, fixture);
     assert_eq!(sub_root, Some(String::new()));
-    let cand_root = crate::platform::temp_archive::CandidateArchive::with_subfolder(
+    let cand_root = CandidateArchive::with_subfolder(
         PathBuf::from(arc),
         sub_root,
     );
-    let origin_root = crate::platform::temp_archive::match_candidate_origin(
+    let origin_root = match_candidate_origin(
         &cand_root,
         &engine,
         0,
@@ -772,11 +764,11 @@ fn test_nanazip_window_title_and_subfolder_match() {
         parse_7z_window_title(&sub_title).expect("failed to parse NanaZip sub title");
     assert_eq!(arc_sub, fixture);
     assert_eq!(sub_folder, Some("New folder".to_string()));
-    let cand_folder = crate::platform::temp_archive::CandidateArchive::with_subfolder(
+    let cand_folder = CandidateArchive::with_subfolder(
         PathBuf::from(arc_sub),
         sub_folder,
     );
-    let origin_folder = crate::platform::temp_archive::match_candidate_origin(
+    let origin_folder = match_candidate_origin(
         &cand_folder,
         &engine,
         0,
@@ -821,7 +813,6 @@ fn test_parse_nanazip_address_bar_paths() {
 
 #[test]
 fn test_7z_nanazip_conflicting_live_context_fails_closed() {
-    use crate::platform::temp_archive::CandidateArchive;
 
     let path = fixture_archive_path();
 
@@ -867,7 +858,6 @@ fn test_7z_nanazip_conflicting_live_context_fails_closed() {
 
 #[test]
 fn test_7z_nanazip_pid_hint_selects_matching_window() {
-    use crate::platform::temp_archive::CandidateArchive;
 
     let path = fixture_archive_path();
     let root = CandidateArchive::with_subfolder(path.clone(), Some(String::new()));
@@ -893,7 +883,6 @@ fn test_7z_nanazip_pid_hint_selects_matching_window() {
 #[test]
 fn test_nanazip_match_candidate_origin_subfolder_vs_root() {
     use crate::models::{ArchiveReadResult, FileEntry};
-    use crate::platform::temp_archive::{match_candidate_origin, CandidateArchive};
 
     let fixture = fixture_archive_string();
 
@@ -938,4 +927,227 @@ fn test_nanazip_match_candidate_origin_subfolder_vs_root() {
     let origin_root = match_candidate_origin(&cand_root, &engine, 1000, &arc_result);
     assert!(origin_root.is_some());
     assert_eq!(origin_root.unwrap().entry_name, "export_1785518835803.apng");
+}
+
+#[test]
+fn non_sevenzip_engines_never_spawn_nanazip_uia_and_winzip_skips_window_enum() {
+    let fixture = fixture_archive_string();
+    let windows = vec![
+        WindowInfo {
+            hwnd: 101,
+            pid: 0x1650,
+            class_name: "NanaZip::FileManager".into(),
+            title: "NanaZip".into(),
+        },
+        WindowInfo {
+            hwnd: 102,
+            pid: 4242,
+            class_name: "WinRarWindow".into(),
+            title: format!(r"{fixture}\New folder - WinRAR"),
+        },
+        WindowInfo {
+            hwnd: 103,
+            pid: 5555,
+            class_name: "BandizipMain".into(),
+            title: format!("{fixture} - Bandizip"),
+        },
+        WindowInfo {
+            hwnd: 104,
+            pid: 6666,
+            class_name: "PeaZipMain".into(),
+            title: format!("PeaZip - {fixture}"),
+        },
+        WindowInfo {
+            hwnd: 105,
+            pid: 7777,
+            class_name: "CabinetWClass".into(),
+            title: fixture_archive_path()
+                .parent()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        },
+    ];
+
+    assert!(!engine_enumerates_windows(&TempEngine::WinZip {
+        rel_entry: "export.png".into(),
+    }));
+
+    let non_sevenzip_engines = [
+        TempEngine::WindowsExplorer {
+            archive_filename: "zip.zip".into(),
+            rel_entry: "export_1785518835803.apng".into(),
+        },
+        TempEngine::PeaZip {
+            rel_entry: "export_1785518835803.apng".into(),
+        },
+        TempEngine::WinZip {
+            rel_entry: "export_1785518835803.apng".into(),
+        },
+        TempEngine::WinRar {
+            pid: 4242,
+            filename: "export_1785518835803.apng".into(),
+        },
+        TempEngine::Bandizip {
+            filename: "export_1785518835803.apng".into(),
+        },
+    ];
+
+    for engine in &non_sevenzip_engines {
+        let mut uia_calls = 0usize;
+        let mut candidates = Vec::new();
+        inspect_windows_for_engine(
+            engine,
+            &windows,
+            &mut candidates,
+            |_| None,
+            |_| None,
+            |_| {
+                uia_calls += 1;
+                Some(format!(r"{fixture}\New folder\"))
+            },
+            |_| (None, None),
+        );
+        assert_eq!(uia_calls, 0, "unexpected UIA call for {engine:?}");
+    }
+
+    let sevenzip_engine = TempEngine::SevenZip {
+        filename: "export_1785518835803.apng".into(),
+        creator_pid_low12: Some(0x650),
+    };
+    let mut uia_calls = 0usize;
+    let mut candidates = Vec::new();
+    inspect_windows_for_engine(
+        &sevenzip_engine,
+        &windows,
+        &mut candidates,
+        |_| None,
+        |_| None,
+        |hwnd| {
+            assert_eq!(hwnd, 101);
+            uia_calls += 1;
+            Some(format!(r"{fixture}\New folder\"))
+        },
+        |_| (None, None),
+    );
+    assert_eq!(uia_calls, 1);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].path, PathBuf::from(&fixture));
+    assert_eq!(candidates[0].known_subfolder.as_deref(), Some("New folder"));
+}
+
+#[test]
+fn scan_folder_archives_deduplicates_repeated_directories_and_skips_non_archives() {
+    let dir = fixture_archive_path().parent().unwrap().to_path_buf();
+    let dir_str = dir.to_string_lossy().to_string();
+    let dir_upper = PathBuf::from(dir_str.to_uppercase());
+    let dir_trailing = PathBuf::from(format!("{dir_str}\\"));
+
+    let mut scanned_dirs = HashSet::new();
+    let mut candidates = Vec::new();
+
+    assert!(scan_folder_archives(&dir, &mut scanned_dirs, &mut candidates));
+    let first_count = candidates.len();
+    assert!(first_count > 0);
+    assert!(candidates.iter().all(|c| is_supported_archive(&c.path)));
+
+    assert!(!scan_folder_archives(&dir, &mut scanned_dirs, &mut candidates));
+    assert!(!scan_folder_archives(
+        &dir_upper,
+        &mut scanned_dirs,
+        &mut candidates
+    ));
+    assert!(!scan_folder_archives(
+        &dir_trailing,
+        &mut scanned_dirs,
+        &mut candidates
+    ));
+    assert_eq!(scanned_dirs.len(), 1);
+    assert_eq!(candidates.len(), first_count);
+}
+
+#[test]
+fn explorer_prefilters_by_archive_filename_before_locking_archive_cache() {
+    let fixture = fixture_archive_path();
+    let cache = RwLock::new(crate::archives::ArchiveCache::new(8));
+
+    let mismatched_engine = TempEngine::WindowsExplorer {
+        archive_filename: "unrelated.zip".into(),
+        rel_entry: "export_1785518835803.apng".into(),
+    };
+    let filtered = filter_candidates_for_engine(
+        &mismatched_engine,
+        vec![CandidateArchive::new(fixture.clone())],
+    );
+    assert!(filtered.is_empty());
+
+    // Hold a read guard on the same thread; attempting cache.write() would deadlock.
+    {
+        let _read_guard = cache.read().unwrap();
+        let origin = resolve_candidates_with_lock(
+            &mismatched_engine,
+            0,
+            vec![CandidateArchive::new(fixture.clone())],
+            &cache,
+        )
+        .unwrap();
+        assert_eq!(origin, None);
+    }
+
+    let matching_engine = TempEngine::WindowsExplorer {
+        archive_filename: "ZIP.ZIP".into(),
+        rel_entry: "New folder/export_1785518835803.apng".into(),
+    };
+    let origin = resolve_candidates_with_lock(
+        &matching_engine,
+        0,
+        vec![CandidateArchive::new(fixture)],
+        &cache,
+    )
+    .unwrap();
+    assert_eq!(
+        origin.map(|o| o.entry_name),
+        Some("New folder/export_1785518835803.apng".to_string())
+    );
+}
+
+#[test]
+fn unified_winrar_parser_and_formats_archive_extension_parity() {
+    assert_eq!(
+        parse_winrar_path_and_subfolder(
+            r"C:\Comics (2024)\vol1.cbz\Chapter (1)",
+            false
+        ),
+        Some((
+            r"C:\Comics (2024)\vol1.cbz".to_string(),
+            "Chapter (1)".to_string()
+        ))
+    );
+    assert_eq!(
+        parse_winrar_address_text(r"C:\Comics (2024)\vol1.cbz\Chapter (1) - WinRAR"),
+        Some("Chapter (1)".to_string())
+    );
+    assert_eq!(
+        parse_winrar_window_title(r"E:\İstanbul\archive.rar\Sub (evaluation copy)"),
+        Some("Sub".to_string())
+    );
+    assert_eq!(
+        parse_7z_window_title(r"E:\İstanbul\archive.CB7\dir1\dir2\"),
+        Some((
+            r"E:\İstanbul\archive.CB7".to_string(),
+            Some("dir1/dir2".to_string())
+        ))
+    );
+
+    for ext in ["zip", "CBZ", "rar", "cbr", "7z", "cb7", "tar", "cbt"] {
+        assert!(is_supported_archive(std::path::Path::new(&format!("a.{ext}"))));
+    }
+    for ext in ["png", "jpg", "txt", "mp4", ""] {
+        let name = if ext.is_empty() {
+            "noext".to_string()
+        } else {
+            format!("a.{ext}")
+        };
+        assert!(!is_supported_archive(std::path::Path::new(&name)));
+    }
 }

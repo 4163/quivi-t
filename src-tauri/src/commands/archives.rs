@@ -70,5 +70,5 @@ pub fn resolve_archive_temp_origin(
     path: String,
     state: tauri::State<'_, RwLock<ArchiveCache>>,
 ) -> Result<Option<crate::models::TempArchiveOrigin>, String> {
-    crate::platform::temp_archive::resolve_temp_origin(&path, &state)
+    crate::platform::temp_archive::resolve_temp_origin(&path, &*state)
 }

@@ -208,7 +208,3 @@ pub fn run() {
             }
         });
 }
-
-#[cfg(test)]
-#[path = "tests/temp_archive_tests.rs"]
-mod temp_archive_tests;
