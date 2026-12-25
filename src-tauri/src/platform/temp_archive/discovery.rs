@@ -171,6 +171,10 @@ pub(super) fn inspect_windows_for_engine<FWinRar, F7z, FNanaZip, FBandi>(
                 if !is_7z_or_nanazip {
                     continue;
                 }
+                if creator_pid_low12.is_some_and(|expected| ((win.pid as u16) & 0x0fff) != expected)
+                {
+                    continue;
+                }
 
                 let win_info = sevenzip_addr(win.hwnd)
                     .or_else(|| {
@@ -274,8 +278,35 @@ pub(super) fn collect_candidates(engine: &TempEngine) -> Vec<CandidateArchive> {
         }
     }
 
-    let filtered = matcher::filter_candidates_for_engine(engine, candidates);
-    matcher::deduplicate_candidate_archives(engine, filtered)
+    matcher::deduplicate_candidate_archives(engine, candidates)
+}
+
+#[cfg(windows)]
+fn collect_hkcu_mru_archives(
+    hkcu: &winreg::RegKey,
+    subkey: &str,
+    value_prefix: &str,
+    scanned_dirs: &mut HashSet<PathBuf>,
+    candidates: &mut Vec<CandidateArchive>,
+) {
+    let Ok(key) = hkcu.open_subkey(subkey) else {
+        return;
+    };
+    for i in 0..10 {
+        let name = format!("{value_prefix}{i}");
+        let Ok(path_str) = key.get_value::<String, _>(&name) else {
+            continue;
+        };
+        let p = PathBuf::from(&path_str);
+        if !p.is_file() {
+            continue;
+        }
+        let parent = p.parent().map(|d| d.to_path_buf());
+        candidates.push(CandidateArchive::new(p));
+        if let Some(par) = parent {
+            scan_folder_archives(&par, scanned_dirs, candidates);
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -292,38 +323,23 @@ fn collect_engine_history_candidates(
     // History candidates keep known_subfolder: None because they reflect past navigation.
     match engine {
         TempEngine::WinRar { .. } => {
-            if let Ok(key) = hkcu.open_subkey("Software\\WinRAR\\ArcHistory") {
-                for i in 0..10 {
-                    if let Ok(path_str) = key.get_value::<String, _>(&i.to_string()) {
-                        let p = PathBuf::from(&path_str);
-                        if p.is_file() {
-                            let parent = p.parent().map(|d| d.to_path_buf());
-                            candidates.push(CandidateArchive::new(p));
-                            if let Some(par) = parent {
-                                scan_folder_archives(&par, scanned_dirs, candidates);
-                            }
-                        }
-                    }
-                }
-            }
+            collect_hkcu_mru_archives(
+                &hkcu,
+                "Software\\WinRAR\\ArcHistory",
+                "",
+                scanned_dirs,
+                candidates,
+            );
         }
 
         TempEngine::Bandizip { .. } => {
-            if let Ok(key) = hkcu.open_subkey("Software\\Bandizip") {
-                for i in 0..10 {
-                    let name = format!("RecentArchive{i}");
-                    if let Ok(path_str) = key.get_value::<String, _>(&name) {
-                        let p = PathBuf::from(&path_str);
-                        if p.is_file() {
-                            let parent = p.parent().map(|d| d.to_path_buf());
-                            candidates.push(CandidateArchive::new(p));
-                            if let Some(par) = parent {
-                                scan_folder_archives(&par, scanned_dirs, candidates);
-                            }
-                        }
-                    }
-                }
-            }
+            collect_hkcu_mru_archives(
+                &hkcu,
+                "Software\\Bandizip",
+                "RecentArchive",
+                scanned_dirs,
+                candidates,
+            );
         }
 
         TempEngine::SevenZip { .. } => {
@@ -333,7 +349,7 @@ fn collect_engine_history_candidates(
                 }
                 for panel in &["PanelPath0", "PanelPath1"] {
                     if let Ok(path_str) = key.get_value::<String, _>(panel) {
-                        let p = PathBuf::from(path_str.trim_matches(&['\\', '/'][..]));
+                        let p = PathBuf::from(path_str.trim());
                         if p.is_dir() {
                             scan_folder_archives(&p, scanned_dirs, candidates);
                         } else if p.is_file() {
@@ -388,7 +404,7 @@ fn collect_peazip_conf_archives(
     for line in content.lines() {
         let trimmed = line.trim();
         if take_next {
-            let p = PathBuf::from(trimmed.trim_matches(&['\\', '/'][..]));
+            let p = PathBuf::from(trimmed);
             if p.is_dir() {
                 scan_folder_archives(&p, scanned_dirs, candidates);
             }
@@ -515,9 +531,10 @@ fn read_window_text_timeout(hwnd: windows::Win32::Foundation::HWND, timeout_ms: 
         return None;
     }
 
-    let len = res.min(text_buf.len());
+    let raw = &text_buf[..res.min(text_buf.len())];
+    let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
     Some(
-        OsString::from_wide(&text_buf[..len])
+        OsString::from_wide(&raw[..len])
             .to_string_lossy()
             .trim()
             .to_string(),
@@ -525,22 +542,32 @@ fn read_window_text_timeout(hwnd: windows::Win32::Foundation::HWND, timeout_ms: 
 }
 
 #[cfg(windows)]
-fn get_winrar_address_bar(hwnd: isize) -> Option<String> {
+fn window_class_name(hwnd: windows::Win32::Foundation::HWND) -> String {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    let mut class_buf = [0u16; 256];
+    let len = unsafe { GetClassNameW(hwnd, &mut class_buf) };
+    if len > 0 {
+        OsString::from_wide(&class_buf[..len as usize])
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(windows)]
+fn get_winrar_address_bar(hwnd: isize) -> Option<String> {
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+    use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 
     unsafe extern "system" fn find_edit(child: HWND, lparam: LPARAM) -> BOOL {
-        let mut class_buf = [0u16; 64];
-        let len = GetClassNameW(child, &mut class_buf);
-        if len > 0 {
-            let class_name = OsString::from_wide(&class_buf[..len as usize]);
-            if class_name == "Edit" {
-                *(lparam.0 as *mut HWND) = child;
-                return BOOL(0);
-            }
+        if window_class_name(child) == "Edit" {
+            *(lparam.0 as *mut HWND) = child;
+            return BOOL(0);
         }
         BOOL(1)
     }
@@ -564,23 +591,17 @@ fn get_winrar_address_bar(hwnd: isize) -> Option<String> {
 
 #[cfg(windows)]
 fn get_7z_address_bar(hwnd: isize) -> Option<(String, Option<String>)> {
-    use std::ffi::OsString;
-    use std::os::windows::ffi::OsStringExt;
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+    use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 
     unsafe extern "system" fn find_combo_or_edit(child: HWND, lparam: LPARAM) -> BOOL {
-        let mut class_buf = [0u16; 64];
-        let len = GetClassNameW(child, &mut class_buf);
-        if len > 0 {
-            let class_name = OsString::from_wide(&class_buf[..len as usize]);
-            if class_name == "ComboBox" || class_name == "Edit" || class_name == "ComboBoxEx32" {
-                if let Some(text) = read_window_text_timeout(child, 100) {
-                    if let Some(parsed) = parsers::parse_7z_window_title(&text) {
-                        *(lparam.0 as *mut Option<(String, Option<String>)>) = Some(parsed);
-                        return BOOL(0);
-                    }
+        let class_name = window_class_name(child);
+        if class_name == "ComboBox" || class_name == "Edit" || class_name == "ComboBoxEx32" {
+            if let Some(text) = read_window_text_timeout(child, 100) {
+                if let Some(parsed) = parsers::parse_7z_window_title(&text) {
+                    *(lparam.0 as *mut Option<(String, Option<String>)>) = Some(parsed);
+                    return BOOL(0);
                 }
             }
         }
@@ -600,35 +621,6 @@ fn get_7z_address_bar(hwnd: isize) -> Option<(String, Option<String>)> {
 }
 
 #[cfg(windows)]
-struct ScopedMtaCom {
-    should_uninit: bool,
-}
-
-#[cfg(windows)]
-impl ScopedMtaCom {
-    fn init() -> Self {
-        use windows::Win32::Foundation::{S_FALSE, S_OK};
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-
-        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        Self {
-            should_uninit: hr == S_OK || hr == S_FALSE,
-        }
-    }
-}
-
-#[cfg(windows)]
-impl Drop for ScopedMtaCom {
-    fn drop(&mut self) {
-        if self.should_uninit {
-            unsafe {
-                windows::Win32::System::Com::CoUninitialize();
-            }
-        }
-    }
-}
-
-#[cfg(windows)]
 fn get_nanazip_address_bar(hwnd: isize) -> Option<String> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
@@ -640,7 +632,7 @@ fn get_nanazip_address_bar(hwnd: isize) -> Option<String> {
 
     std::thread::spawn(move || unsafe {
         // Keep _com declared first so all COM interfaces drop before CoUninitialize.
-        let _com = ScopedMtaCom::init();
+        let _com = crate::platform::gdi::ScopedComInit::init_mta().ok()?;
         let uia: IUIAutomation =
             CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
         let elem = uia
@@ -716,22 +708,15 @@ unsafe fn find_tree_caret_index(
 
 #[cfg(windows)]
 fn get_bandizip_tree_state(hwnd: isize) -> (Option<String>, Option<usize>) {
-    use std::ffi::OsString;
-    use std::os::windows::ffi::OsStringExt;
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::Controls::{TVGN_CARET, TVGN_CHILD, TVGN_NEXT, TVGN_ROOT};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+    use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 
     unsafe extern "system" fn find_tree(child: HWND, lparam: LPARAM) -> BOOL {
-        let mut class_buf = [0u16; 64];
-        let len = GetClassNameW(child, &mut class_buf);
-        if len > 0 {
-            let class_name = OsString::from_wide(&class_buf[..len as usize]);
-            if class_name == "SysTreeView32" {
-                *(lparam.0 as *mut HWND) = child;
-                return BOOL(0);
-            }
+        if window_class_name(child) == "SysTreeView32" {
+            *(lparam.0 as *mut HWND) = child;
+            return BOOL(0);
         }
         BOOL(1)
     }

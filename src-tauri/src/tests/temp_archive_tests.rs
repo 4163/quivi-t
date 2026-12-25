@@ -1037,6 +1037,58 @@ fn non_sevenzip_engines_never_spawn_nanazip_uia_and_winzip_skips_window_enum() {
 }
 
 #[test]
+fn sevenzip_skips_addr_and_uia_probes_for_mismatched_pid_low12() {
+    let fixture = fixture_archive_string();
+    let windows = vec![
+        WindowInfo {
+            hwnd: 201,
+            pid: 0x1818,
+            class_name: "7-Zip::FM".into(),
+            title: "7-Zip".into(),
+        },
+        WindowInfo {
+            hwnd: 202,
+            pid: 0x2818,
+            class_name: "NanaZip::FileManager".into(),
+            title: "NanaZip".into(),
+        },
+        WindowInfo {
+            hwnd: 203,
+            pid: 0x3650,
+            class_name: "NanaZip::FileManager".into(),
+            title: "NanaZip".into(),
+        },
+    ];
+    let engine = TempEngine::SevenZip {
+        filename: "export_1785518835803.apng".into(),
+        creator_pid_low12: Some(0x650),
+    };
+    let mut addr_calls = Vec::new();
+    let mut uia_calls = Vec::new();
+    let mut candidates = Vec::new();
+    inspect_windows_for_engine(
+        &engine,
+        &windows,
+        &mut candidates,
+        |_| None,
+        |hwnd| {
+            addr_calls.push(hwnd);
+            None
+        },
+        |hwnd| {
+            uia_calls.push(hwnd);
+            Some(format!(r"{fixture}\New folder\"))
+        },
+        |_| (None, None),
+    );
+    assert_eq!(addr_calls, vec![203]);
+    assert_eq!(uia_calls, vec![203]);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].path, PathBuf::from(&fixture));
+    assert_eq!(candidates[0].known_subfolder.as_deref(), Some("New folder"));
+}
+
+#[test]
 fn scan_folder_archives_deduplicates_repeated_directories_and_skips_non_archives() {
     let dir = fixture_archive_path().parent().unwrap().to_path_buf();
     let dir_str = dir.to_string_lossy().to_string();
