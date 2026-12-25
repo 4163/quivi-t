@@ -13,8 +13,8 @@ use std::{
 };
 use windows::Win32::Foundation::{HGLOBAL, S_OK};
 use windows::Win32::System::Com::{
-    CoCreateGuid, CoInitializeEx, CoUninitialize, IDataObject, COINIT_MULTITHREADED,
-    DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STREAM_SEEK_SET, TYMED_HGLOBAL, TYMED_ISTREAM,
+    CoCreateGuid, IDataObject, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STREAM_SEEK_SET,
+    TYMED_HGLOBAL, TYMED_ISTREAM,
 };
 use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
@@ -82,23 +82,6 @@ impl Formats {
     }
 }
 
-pub(super) struct ComApartment;
-
-impl ComApartment {
-    pub(super) fn new() -> Result<Self, String> {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
-            .ok()
-            .map_err(|e| e.to_string())?;
-        Ok(Self)
-    }
-}
-
-impl Drop for ComApartment {
-    fn drop(&mut self) {
-        unsafe { CoUninitialize() }
-    }
-}
-
 fn format(id: u16, tymed: u32, index: i32) -> FORMATETC {
     FORMATETC {
         cfFormat: id,
@@ -115,6 +98,16 @@ fn offers_global(object: &IDataObject, id: u16) -> bool {
 }
 
 pub(super) struct Medium(pub(super) STGMEDIUM);
+
+impl Medium {
+    pub(super) fn hglobal(&self) -> Option<HGLOBAL> {
+        if self.0.tymed != TYMED_HGLOBAL.0 as u32 {
+            return None;
+        }
+        let handle = unsafe { self.0.u.hGlobal };
+        (!handle.is_invalid()).then_some(handle)
+    }
+}
 
 impl Drop for Medium {
     fn drop(&mut self) {
@@ -215,16 +208,17 @@ pub(super) fn cleanup_abandoned_captures() {
 
 fn dropped_path(object: &IDataObject) -> Option<String> {
     let medium = get(object, CF_HDROP.0, TYMED_HGLOBAL.0 as u32, -1).ok()?;
-    let handle = HDROP(unsafe { medium.0.u.hGlobal }.0);
+    let handle = HDROP(medium.hglobal()?.0);
     let length = unsafe { DragQueryFileW(handle, 0, None) };
     if length == 0 || length >= 32768 {
         return None;
     }
     let mut path = vec![0; length as usize + 1];
-    unsafe {
-        DragQueryFileW(handle, 0, Some(&mut path));
+    let written = unsafe { DragQueryFileW(handle, 0, Some(&mut path)) } as usize;
+    if written == 0 || written > path.len() {
+        return None;
     }
-    Some(String::from_utf16_lossy(&path[..length as usize]))
+    Some(String::from_utf16_lossy(&path[..written]))
 }
 
 fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
@@ -337,7 +331,8 @@ pub(super) fn stage_medium(
                 .map_err(|e| e.to_string())?;
         }
     } else if medium.0.tymed == TYMED_HGLOBAL.0 as u32 {
-        let locked = GlobalLockGuard::lock(unsafe { medium.0.u.hGlobal }, limit)?;
+        let handle = medium.hglobal().ok_or("Unable to access dropped data")?;
+        let locked = GlobalLockGuard::lock(handle, limit)?;
         write_slice_cancelable(locked.as_slice(), &mut file, cancelled)?;
     } else {
         return Err("Dropped storage format is not supported".into());
@@ -348,7 +343,7 @@ pub(super) fn stage_medium(
 
 fn descriptor_name(object: &IDataObject, formats: &Formats) -> Option<String> {
     let medium = get(object, formats.descriptor, TYMED_HGLOBAL.0 as u32, -1).ok()?;
-    let locked = GlobalLockGuard::lock(unsafe { medium.0.u.hGlobal }, MAX_DESCRIPTOR_BYTES).ok()?;
+    let locked = GlobalLockGuard::lock(medium.hglobal()?, MAX_DESCRIPTOR_BYTES).ok()?;
     let bytes = locked.as_slice();
     let offset = std::mem::offset_of!(FILEGROUPDESCRIPTORW, fgd);
     if bytes.len() < offset + std::mem::size_of::<FILEDESCRIPTORW>()
@@ -378,10 +373,10 @@ fn text_value(object: &IDataObject, formats: &Formats) -> Option<String> {
         let Ok(medium) = get(object, id, TYMED_HGLOBAL.0 as u32, -1) else {
             continue;
         };
-        let Ok(locked) = GlobalLockGuard::lock(
-            unsafe { medium.0.u.hGlobal },
-            crate::image_import::MAX_SVG_BYTES,
-        ) else {
+        let Some(handle) = medium.hglobal() else {
+            continue;
+        };
+        let Ok(locked) = GlobalLockGuard::lock(handle, crate::image_import::MAX_SVG_BYTES) else {
             continue;
         };
         let bytes = locked.as_slice();

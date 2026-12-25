@@ -1,11 +1,9 @@
+use crate::platform::gdi::{ComInitError, ScopedComInit};
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
-};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::UI::Shell::{
     FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName, ShellExecuteW,
     FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
@@ -14,36 +12,6 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 const DELETE_RETRY_ATTEMPTS: usize = 10;
 const DELETE_RETRY_DELAY: Duration = Duration::from_millis(50);
-
-struct ScopedCoInit {
-    initialized: bool,
-}
-
-impl ScopedCoInit {
-    fn new() -> std::io::Result<Self> {
-        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        if hr.is_ok() {
-            Ok(Self { initialized: true })
-        } else if hr == RPC_E_CHANGED_MODE {
-            Ok(Self { initialized: false })
-        } else {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("CoInitializeEx failed: {hr}"),
-            ))
-        }
-    }
-}
-
-impl Drop for ScopedCoInit {
-    fn drop(&mut self) {
-        if self.initialized {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-}
 
 fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -70,9 +38,7 @@ pub fn open_uri(uri: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn move_to_recycle_bin(path: &Path) -> std::io::Result<()> {
-    let _co_init = ScopedCoInit::new()?;
-
+fn move_to_recycle_bin_on_sta(path: &Path) -> std::io::Result<()> {
     let raw = path.to_string_lossy();
     let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")
@@ -83,7 +49,7 @@ pub fn move_to_recycle_bin(path: &Path) -> std::io::Result<()> {
     unsafe {
         // SHCreateItemFromParsingName rejects `\\?\` on short paths on some Windows builds,
         // while extended-length paths require the `\\?\` prefix.
-        let item: IShellItem = if stripped.len() < 260 {
+        let item: IShellItem = if stripped.encode_utf16().count() < 260 {
             let wide = wide_null(&stripped);
             SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)
         } else {
@@ -128,12 +94,47 @@ pub fn move_to_recycle_bin(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+pub fn move_to_recycle_bin(path: &Path) -> std::io::Result<()> {
+    match ScopedComInit::init_sta() {
+        Ok(_com) => move_to_recycle_bin_on_sta(path),
+        Err(ComInitError::ChangedMode) => {
+            let path = path.to_path_buf();
+            let handle = std::thread::Builder::new()
+                .name("shell-recycle-sta".into())
+                .spawn(move || {
+                    let _com = ScopedComInit::init_sta().map_err(|err| {
+                        std::io::Error::new(std::io::ErrorKind::Other, err.to_string())
+                    })?;
+                    move_to_recycle_bin_on_sta(&path)
+                })?;
+            handle.join().map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::Other, "STA recycle thread panicked")
+            })?
+        }
+        Err(err) => Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            err.to_string(),
+        )),
+    }
+}
+
 fn clear_readonly_if_needed(path: &Path, meta: &fs::Metadata) {
     if meta.permissions().readonly() {
         let mut perms = meta.permissions();
         perms.set_readonly(false);
         let _ = fs::set_permissions(path, perms);
     }
+}
+
+fn retry_delete(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for attempt in 0..DELETE_RETRY_ATTEMPTS {
+        match op() {
+            Ok(()) => return Ok(()),
+            Err(err) if attempt + 1 == DELETE_RETRY_ATTEMPTS => return Err(err),
+            Err(_) => std::thread::sleep(DELETE_RETRY_DELAY),
+        }
+    }
+    Ok(())
 }
 
 fn remove_file_once(path: &Path) -> std::io::Result<()> {
@@ -154,14 +155,7 @@ fn remove_file_once(path: &Path) -> std::io::Result<()> {
 }
 
 pub fn remove_file_robust(path: &Path) -> std::io::Result<()> {
-    for attempt in 0..DELETE_RETRY_ATTEMPTS {
-        match remove_file_once(path) {
-            Ok(()) => return Ok(()),
-            Err(err) if attempt + 1 == DELETE_RETRY_ATTEMPTS => return Err(err),
-            Err(_) => std::thread::sleep(DELETE_RETRY_DELAY),
-        }
-    }
-    Ok(())
+    retry_delete(|| remove_file_once(path))
 }
 
 fn remove_dir_contents_and_self_once(dir: &Path) -> std::io::Result<()> {
@@ -192,10 +186,8 @@ fn remove_dir_contents_and_self_once(dir: &Path) -> std::io::Result<()> {
                 }
             }
         } else if meta.is_dir() {
-            clear_readonly_if_needed(&path, &meta);
             remove_dir_contents_and_self_once(&path)?;
         } else {
-            clear_readonly_if_needed(&path, &meta);
             remove_file_once(&path)?;
         }
     }
@@ -212,12 +204,5 @@ fn remove_dir_contents_and_self_once(dir: &Path) -> std::io::Result<()> {
 }
 
 pub fn remove_dir_all_robust(dir: &Path) -> std::io::Result<()> {
-    for attempt in 0..DELETE_RETRY_ATTEMPTS {
-        match remove_dir_contents_and_self_once(dir) {
-            Ok(()) => return Ok(()),
-            Err(err) if attempt + 1 == DELETE_RETRY_ATTEMPTS => return Err(err),
-            Err(_) => std::thread::sleep(DELETE_RETRY_DELAY),
-        }
-    }
-    Ok(())
+    retry_delete(|| remove_dir_contents_and_self_once(dir))
 }

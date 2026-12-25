@@ -4,7 +4,9 @@ use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_FALSE, S_OK};
 use windows::Win32::Graphics::Gdi::{
     DeleteDC, DeleteObject, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, HDC, HGDIOBJ,
 };
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{
+    CoInitializeEx, CoUninitialize, COINIT, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
+};
 
 pub struct ScopedHgdiobj(pub HGDIOBJ);
 impl Drop for ScopedHgdiobj {
@@ -54,17 +56,18 @@ impl std::fmt::Display for ComInitError {
     }
 }
 
-/// STA COM lifetime guard. Every `S_OK` or `S_FALSE` call to `CoInitializeEx`
+/// COM apartment lifetime guard. Every `S_OK` or `S_FALSE` call to `CoInitializeEx`
 /// increments the thread's COM refcount and must be paired with `CoUninitialize`
-/// on drop. `RPC_E_CHANGED_MODE` is returned as an error so callers never
-/// silently run STA-required shell APIs on an MTA thread.
+/// on drop. `RPC_E_CHANGED_MODE` is returned as an error so callers can detect an
+/// apartment mismatch instead of silently running apartment-sensitive COM APIs on
+/// the wrong thread.
 pub struct ScopedComInit {
     should_uninit: bool,
 }
 
 impl ScopedComInit {
-    pub fn init_sta() -> Result<Self, ComInitError> {
-        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    fn init(coinit: COINIT) -> Result<Self, ComInitError> {
+        let hr = unsafe { CoInitializeEx(None, coinit) };
         if hr == S_OK || hr == S_FALSE {
             Ok(Self {
                 should_uninit: true,
@@ -74,6 +77,14 @@ impl ScopedComInit {
         } else {
             Err(ComInitError::Failed(format!("COM init failed: {hr:?}")))
         }
+    }
+
+    pub fn init_sta() -> Result<Self, ComInitError> {
+        Self::init(COINIT_APARTMENTTHREADED)
+    }
+
+    pub fn init_mta() -> Result<Self, ComInitError> {
+        Self::init(COINIT_MULTITHREADED)
     }
 }
 

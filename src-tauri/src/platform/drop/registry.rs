@@ -79,6 +79,17 @@ impl RegistrySync {
     pub(super) fn notify_all(&self) {
         self.condvar.notify_all();
     }
+
+    pub(super) fn abort_drop(&self, id: &str) {
+        let mut state = self.lock();
+        if state.pending.as_ref().is_some_and(|p| p.id == id) {
+            if let Some(pending) = state.pending.take() {
+                pending.cancelled.store(true, Ordering::SeqCst);
+            }
+        }
+        state.worker_running = false;
+        self.notify_all();
+    }
 }
 
 pub(super) struct Pending {
@@ -289,15 +300,35 @@ pub(super) fn begin_drop(id: String, cancelled: Arc<AtomicBool>) -> bool {
     true
 }
 
-pub(super) fn abort_drop(id: &str) {
-    let mut state = registry().lock();
-    if state.pending.as_ref().is_some_and(|p| p.id == id) {
-        if let Some(pending) = state.pending.take() {
-            pending.cancelled.store(true, Ordering::SeqCst);
+pub(super) struct WorkerExitGuard<'a> {
+    sync: &'a RegistrySync,
+    id: Option<String>,
+}
+
+impl<'a> WorkerExitGuard<'a> {
+    pub(super) fn new(sync: &'a RegistrySync, id: String) -> Self {
+        Self { sync, id: Some(id) }
+    }
+
+    pub(super) fn disarm(&mut self) {
+        self.id = None;
+    }
+}
+
+impl Drop for WorkerExitGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.sync.abort_drop(&id);
         }
     }
-    state.worker_running = false;
-    registry().notify_all();
+}
+
+pub(super) fn worker_exit_guard(id: String) -> WorkerExitGuard<'static> {
+    WorkerExitGuard::new(registry(), id)
+}
+
+pub(super) fn abort_drop(id: &str) {
+    registry().abort_drop(id);
 }
 
 pub(super) fn complete_drop(

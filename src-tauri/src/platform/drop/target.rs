@@ -1,15 +1,16 @@
 use super::{
     emit,
-    ole_receive::{cleanup_abandoned_captures, receive, ComApartment, Formats},
+    ole_receive::{cleanup_abandoned_captures, receive, Formats},
     registry,
 };
+use crate::platform::gdi::ScopedComInit;
 use std::{
     cell::{Cell, RefCell},
     sync::{atomic::AtomicBool, Arc, Once},
 };
 use tauri::Manager;
-use windows::core::{implement, AgileReference, Interface, Ref, BOOL, HRESULT};
-use windows::Win32::Foundation::{HWND, LPARAM, POINTL};
+use windows::core::{implement, AgileReference, Interface, Ref, BOOL};
+use windows::Win32::Foundation::{E_ABORT, E_FAIL, HWND, LPARAM, POINTL, S_OK};
 use windows::Win32::System::Com::{CoCreateGuid, IDataObject};
 use windows::Win32::System::Ole::{
     IDropTarget, IDropTarget_Impl, RegisterDragDrop, RevokeDragDrop, DROPEFFECT, DROPEFFECT_COPY,
@@ -105,6 +106,12 @@ unsafe fn install_target(hwnd: HWND, context: &mut InstallContext) {
     }
 }
 
+unsafe fn set_effect(effect: *mut DROPEFFECT, value: DROPEFFECT) {
+    if !effect.is_null() {
+        *effect = value;
+    }
+}
+
 #[implement(IDropTarget)]
 struct NativeTarget {
     app: tauri::AppHandle,
@@ -125,11 +132,14 @@ impl IDropTarget_Impl for NativeTarget_Impl {
             && object.as_ref().is_some_and(|o| self.formats.accepts(o));
         self.hovering.set(accepts);
         unsafe {
-            *effect = if accepts {
-                DROPEFFECT_COPY
-            } else {
-                DROPEFFECT_NONE
-            };
+            set_effect(
+                effect,
+                if accepts {
+                    DROPEFFECT_COPY
+                } else {
+                    DROPEFFECT_NONE
+                },
+            );
         }
         if accepts {
             emit(&self.app, "entered", None, None);
@@ -144,11 +154,14 @@ impl IDropTarget_Impl for NativeTarget_Impl {
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         unsafe {
-            *effect = if self.hovering.get() {
-                DROPEFFECT_COPY
-            } else {
-                DROPEFFECT_NONE
-            };
+            set_effect(
+                effect,
+                if self.hovering.get() {
+                    DROPEFFECT_COPY
+                } else {
+                    DROPEFFECT_NONE
+                },
+            );
         }
         Ok(())
     }
@@ -168,7 +181,7 @@ impl IDropTarget_Impl for NativeTarget_Impl {
     ) -> windows::core::Result<()> {
         self.hovering.set(false);
         unsafe {
-            *effect = DROPEFFECT_NONE;
+            set_effect(effect, DROPEFFECT_NONE);
         }
         let Some(object) = object.as_ref() else {
             return Ok(());
@@ -189,7 +202,7 @@ impl IDropTarget_Impl for NativeTarget_Impl {
             .and_then(|a| AgileReference::new(a).ok());
         if asynchronous.is_some() && async_reference.is_none() {
             if let Some(a) = asynchronous {
-                let _ = unsafe { a.EndOperation(HRESULT(0x80004004u32 as i32), None, 0) };
+                let _ = unsafe { a.EndOperation(E_ABORT, None, DROPEFFECT_NONE.0) };
             }
             registry::abort_drop(&id);
             return Ok(());
@@ -197,33 +210,52 @@ impl IDropTarget_Impl for NativeTarget_Impl {
         emit(&self.app, "accepted", Some(id.clone()), None);
         let app = self.app.clone();
         let formats = self.formats;
-        std::thread::spawn(move || {
-            let result = ComApartment::new().and_then(|_apartment| {
-                // Release marshaled owners before this scope's COM apartment.
-                let data_reference = reference;
-                let operation_reference = async_reference;
-                let result = data_reference
-                    .resolve()
+        let worker_id = id.clone();
+        if let Err(err) = std::thread::Builder::new()
+            .name("drop-receive".into())
+            .spawn(move || {
+                let mut exit_guard = registry::worker_exit_guard(worker_id.clone());
+                let result = ScopedComInit::init_mta()
                     .map_err(|e| e.to_string())
-                    .and_then(|object| receive(&object, formats, &cancelled));
-                if let Some(a) = operation_reference.and_then(|a| a.resolve().ok()) {
-                    let code = if result.is_ok() {
-                        HRESULT(0)
-                    } else {
-                        HRESULT(0x80004005u32 as i32)
-                    };
-                    let _ = unsafe { a.EndOperation(code, None, DROPEFFECT_COPY.0) };
+                    .and_then(|_apartment| {
+                        // Release marshaled owners before this scope's COM apartment.
+                        let data_reference = reference;
+                        let operation_reference = async_reference;
+                        let result = data_reference
+                            .resolve()
+                            .map_err(|e| e.to_string())
+                            .and_then(|object| receive(&object, formats, &cancelled));
+                        if let Some(a) = operation_reference.and_then(|a| a.resolve().ok()) {
+                            let (code, effect) = if result.is_ok() {
+                                (S_OK, DROPEFFECT_COPY.0)
+                            } else {
+                                (E_FAIL, DROPEFFECT_NONE.0)
+                            };
+                            let _ = unsafe { a.EndOperation(code, None, effect) };
+                        }
+                        result
+                    });
+                let outcome = registry::complete_drop(&worker_id, &cancelled, result);
+                exit_guard.disarm();
+                match outcome {
+                    Some(Ok(())) => emit(&app, "ready", Some(worker_id), None),
+                    Some(Err(message)) => emit(&app, "failed", Some(worker_id), Some(message)),
+                    None => {}
                 }
-                result
-            });
-            match registry::complete_drop(&id, &cancelled, result) {
-                Some(Ok(())) => emit(&app, "ready", Some(id), None),
-                Some(Err(message)) => emit(&app, "failed", Some(id), Some(message)),
-                None => {}
+            })
+        {
+            if let Some(a) = asynchronous {
+                let _ = unsafe { a.EndOperation(E_ABORT, None, DROPEFFECT_NONE.0) };
             }
-        });
+            registry::abort_drop(&id);
+            emit(&self.app, "failed", Some(id), Some(err.to_string()));
+            unsafe {
+                set_effect(effect, DROPEFFECT_NONE);
+            }
+            return Ok(());
+        }
         unsafe {
-            *effect = DROPEFFECT_COPY;
+            set_effect(effect, DROPEFFECT_COPY);
         }
         Ok(())
     }

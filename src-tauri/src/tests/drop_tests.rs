@@ -1,15 +1,17 @@
 use super::ole_receive::{
     cleanup_abandoned_captures_in, copy_with_limit_and_cancel, new_capture,
-    parse_abandoned_capture_pid, stage_data_uri_with_limit, stage_medium, ComApartment, Formats,
+    parse_abandoned_capture_pid, stage_data_uri_with_limit, stage_medium, Formats,
     GlobalLockGuard, Medium, STREAM_CHUNK_BYTES,
 };
 use super::registry::{
     describe_with, registry, run_watchdog_with, Payload, Pending, Registry, RegistrySync,
+    WorkerExitGuard,
 };
 use super::*;
 use crate::fs_fixtures::TempDir;
 use crate::library::CapturePublishError;
 use crate::models::DropEvent;
+use crate::platform::gdi::ScopedComInit;
 use serde_json::json;
 use std::fs;
 use std::io::{self, Cursor, Read, Write};
@@ -18,7 +20,10 @@ use std::sync::{
     mpsc, Arc, Mutex,
 };
 use std::time::{Duration, Instant};
-use windows::Win32::System::Com::{STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL, TYMED_ISTREAM};
+use windows::Win32::Foundation::HGLOBAL;
+use windows::Win32::System::Com::{
+    STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL, TYMED_ISTREAM, TYMED_NULL,
+};
 use windows::Win32::System::Memory::{
     GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE, GMEM_ZEROINIT,
 };
@@ -421,7 +426,7 @@ fn global_memory_staging_streams_without_copy_checks_bounds_and_honors_cancel() 
 
 #[test]
 fn staging_a_memory_stream_copies_the_tail_and_honors_cancellation() {
-    let _apartment = ComApartment::new().unwrap();
+    let _apartment = ScopedComInit::init_mta().unwrap();
     let mut bytes = vec![0x15; STREAM_CHUNK_BYTES];
     bytes.extend_from_slice(b"tail");
     let medium = || {
@@ -631,4 +636,91 @@ fn drop_commands_enforce_workspace_labels_and_retry_only_retryable_publish_error
     .unwrap_err();
     assert_eq!(fatal, "conflict");
     assert_eq!(attempts, 1);
+}
+
+#[test]
+fn medium_hglobal_rejects_non_hglobal_and_invalid_handles() {
+    let _apartment = ScopedComInit::init_mta().unwrap();
+
+    let null_tymed = Medium(STGMEDIUM {
+        tymed: TYMED_NULL.0 as u32,
+        ..Default::default()
+    });
+    assert!(null_tymed.hglobal().is_none());
+
+    let stream = unsafe { SHCreateMemStream(Some(b"abc")) }.unwrap();
+    let stream_medium = Medium(STGMEDIUM {
+        tymed: TYMED_ISTREAM.0 as u32,
+        u: STGMEDIUM_0 {
+            pstm: std::mem::ManuallyDrop::new(Some(stream)),
+        },
+        ..Default::default()
+    });
+    assert!(stream_medium.hglobal().is_none());
+
+    let invalid_hglobal = Medium(STGMEDIUM {
+        tymed: TYMED_HGLOBAL.0 as u32,
+        u: STGMEDIUM_0 {
+            hGlobal: HGLOBAL::default(),
+        },
+        ..Default::default()
+    });
+    assert!(invalid_hglobal.hglobal().is_none());
+
+    let handle = unsafe { GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 16) }.unwrap();
+    let valid_hglobal = Medium(STGMEDIUM {
+        tymed: TYMED_HGLOBAL.0 as u32,
+        u: STGMEDIUM_0 { hGlobal: handle },
+        ..Default::default()
+    });
+    assert_eq!(valid_hglobal.hglobal(), Some(handle));
+}
+
+#[test]
+fn worker_exit_guard_clears_worker_state_on_unwind_and_skips_when_disarmed() {
+    let sync = Arc::new(RegistrySync::new());
+    let item = pending("panicking", None);
+    let cancelled = item.cancelled.clone();
+    {
+        let mut state = sync.lock();
+        state.worker_running = true;
+        state.pending = Some(item);
+    }
+
+    let waiter_sync = sync.clone();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let mut state = waiter_sync.lock();
+        let _ = ready_tx.send(());
+        while state.worker_running {
+            state = waiter_sync.wait(state);
+        }
+    });
+    ready_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+
+    let panic_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = WorkerExitGuard::new(&sync, "panicking".into());
+        panic!("simulated worker panic");
+    }));
+    assert!(panic_result.is_err());
+    waiter.join().unwrap();
+
+    let state = sync.lock();
+    assert!(!state.worker_running);
+    assert!(state.pending.is_none());
+    assert!(cancelled.load(Ordering::SeqCst));
+    drop(state);
+
+    {
+        let mut state = sync.lock();
+        state.worker_running = true;
+        state.pending = Some(pending("next", None));
+    }
+    let mut guard = WorkerExitGuard::new(&sync, "next".into());
+    guard.disarm();
+    drop(guard);
+
+    let state = sync.lock();
+    assert!(state.worker_running);
+    assert_eq!(state.pending.as_ref().map(|p| p.id.as_str()), Some("next"));
 }

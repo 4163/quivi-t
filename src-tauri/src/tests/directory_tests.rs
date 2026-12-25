@@ -181,6 +181,32 @@ fn robust_delete_handles_readonly_files_and_nested_folders() {
 }
 
 #[test]
+#[cfg(windows)]
+fn move_to_recycle_bin_recovers_from_mta_thread_and_rejects_missing_path() {
+    use crate::platform::gdi::{ComInitError, ScopedComInit};
+    use crate::platform::shell::move_to_recycle_bin;
+
+    let temp = TempDir::new();
+    let missing = temp.0.join("missing-recycle-target.txt");
+    let handle = std::thread::spawn(move || {
+        let _mta = ScopedComInit::init_mta().expect("fresh thread should enter MTA");
+        assert!(matches!(
+            ScopedComInit::init_sta(),
+            Err(ComInitError::ChangedMode)
+        ));
+        move_to_recycle_bin(&missing)
+    });
+    let err = handle
+        .join()
+        .expect("MTA test thread should not panic")
+        .expect_err("missing path should fail via SHCreateItemFromParsingName");
+    assert!(
+        !err.to_string().contains("RPC_E_CHANGED_MODE"),
+        "expected shell path error from STA worker, got: {err}"
+    );
+}
+
+#[test]
 fn isolated_directory_contracts() {
     if !in_config_subprocess(
         "QUIVIT_DIRECTORY_BASELINE_CHILD",
