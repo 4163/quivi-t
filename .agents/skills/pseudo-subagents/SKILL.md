@@ -13,7 +13,7 @@ Use this skill to perform concurrent, deep factual research without polluting th
 1. **Identify targets.** Break the research goal into discrete, non-overlapping domains (for example, pipeline A, pipeline B, IPC layer).
 2. **Launch subagents.** Use the `run_command` tool to spawn headless `opencode` instances concurrently.
    - You MUST pipe `$null` to `opencode` in PowerShell to avoid hanging on standard input.
-   - Default to using the `opencode/muse-spark-1.3-contributor-free` model at `--variant xhigh` unless specified otherwise.
+   - Default to `opencode/muse-spark-1.3-contributor-free#xhigh` unless specified otherwise.
    - Direct the agents to output findings directly to a designated scratch folder (e.g., `.agents/scratch/<domain-name>.md`).
 3. **Wait and gather.** Wait for the background `run_command` tasks to complete. Do not poll. The system will notify you when they finish.
 4. **Synthesize.** Read the output files generated and synthesize the findings for the main context.
@@ -30,7 +30,7 @@ When crafting the `<prompt>` for the subagent, follow these guidelines to get th
 ## Command template
 
 ```powershell
-$null | opencode run --auto -m opencode/muse-spark-1.3-contributor-free --variant xhigh "<prompt>"
+$null | opencode run --auto -m opencode/muse-spark-1.3-contributor-free#xhigh "<prompt>"
 ```
 
 *Note: Ensure the target output directory (e.g., `.agents/scratch/`) exists before launching subagents, or explicitly instruct the subagents to create it.*

@@ -258,9 +258,8 @@ def do_push(manual=False, additional=""):
     run_title = f"[COMMIT_PIPELINE:{uuid.uuid4().hex[:8]}]"
     cmd = [AI_CLI] + AI_CMD.split() + ["--title", run_title]
     if AI_MODEL:
-        cmd.extend(["--model", AI_MODEL])
-    if AI_VARIANT:
-        cmd.extend(["--variant", AI_VARIANT])
+        model = f"{AI_MODEL}#{AI_VARIANT}" if AI_VARIANT and "#" not in AI_MODEL else AI_MODEL
+        cmd.extend(["--model", model])
 
     prompt = f"[COMMIT_PIPELINE]\nFollow the workflow in '{INSTRUCTIONS_PATH}'."
     if additional:
