@@ -373,3 +373,58 @@ fn test_empty_host_path_and_same_file() {
     assert_eq!(out, source);
     assert!(!sidecar_path_for(&source).exists());
 }
+
+#[test]
+fn test_streaming_file_hash_matches_in_memory_hash_across_chunks() {
+    let dir = unique_dir("streaming-hash");
+    let mut payload = vec![0x5au8; HASH_BUFFER_BYTES * 2 + 123];
+    for (idx, byte) in payload.iter_mut().enumerate() {
+        *byte = (idx % 251) as u8;
+    }
+    let path = write_source(&dir, "large.bin", &payload);
+    assert_eq!(
+        compute_file_sha256_hex(&path).unwrap(),
+        compute_sha256_hex(&payload)
+    );
+}
+
+#[test]
+fn test_stage_copy_skips_matching_exe_and_cleans_tmp_on_rename_failure() {
+    let dir = unique_dir("stage-copy-skip");
+    let source = write_source(&dir, "src.exe", b"identical-exe-bytes");
+    let host_dir = dir.join("bin");
+    fs::create_dir_all(&host_dir).unwrap();
+    let host = host_dir.join(PREVIEWS_BIN_NAME);
+    fs::write(&host, b"identical-exe-bytes").unwrap();
+
+    // Blocking .tmp proves matching SHA-256 skips rewriting host_path completely.
+    let tmp = tmp_for(&host);
+    fs::create_dir_all(&tmp).unwrap();
+    let hash = stage_copy(&source, &host).unwrap();
+    assert_eq!(hash, compute_sha256_hex(b"identical-exe-bytes"));
+    fs::remove_dir_all(&tmp).unwrap();
+
+    // Replacing host with a directory forces rename failure and verifies .tmp cleanup.
+    fs::remove_file(&host).unwrap();
+    fs::create_dir_all(&host).unwrap();
+    let err = stage_copy(&source, &host).unwrap_err();
+    assert!(
+        err.starts_with("Close the preview pane and Explorer windows, then retry:"),
+        "{err}"
+    );
+    assert!(!tmp.exists(), "expected {} to be removed on rename failure", tmp.display());
+}
+
+#[test]
+fn test_write_bytes_atomic_cleans_tmp_on_rename_failure() {
+    let dir = unique_dir("atomic-cleanup");
+    let target = dir.join("blocked-target");
+    fs::create_dir_all(&target).unwrap();
+    let tmp = tmp_for(&target);
+    let err = write_bytes_atomic(&target, b"payload").unwrap_err();
+    assert!(
+        err.starts_with("Close the preview pane and Explorer windows, then retry:"),
+        "{err}"
+    );
+    assert!(!tmp.exists(), "expected {} to be removed on rename failure", tmp.display());
+}

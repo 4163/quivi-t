@@ -1,5 +1,6 @@
 use super::*;
 use std::path::PathBuf;
+use std::time::Instant;
 
 fn repo_test_file(rel: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -26,7 +27,11 @@ fn encode_bmp(width: u32, height: u32) -> Vec<u8> {
     out
 }
 
-fn make_webp_with_anmf(subchunk_id: &[u8; 4], subchunk_data: &[u8], shared_pad: Option<u8>) -> Vec<u8> {
+fn make_webp_with_anmf(
+    subchunk_id: &[u8; 4],
+    subchunk_data: &[u8],
+    shared_pad: Option<u8>,
+) -> Vec<u8> {
     let mut anmf_payload = vec![0u8; 16];
     anmf_payload.extend_from_slice(subchunk_id);
     anmf_payload.extend_from_slice(&(subchunk_data.len() as u32).to_le_bytes());
@@ -64,6 +69,16 @@ fn check_dimensions_enforces_bounds() {
 }
 
 #[test]
+fn rgba_from_pixels_preallocates_exact_capacity() {
+    let image = rgba_from_pixels(37, 19, std::iter::repeat([10, 20, 30, 255]).take(37 * 19))
+        .expect("rgba from pixels");
+    assert_eq!((image.width(), image.height()), (37, 19));
+    let raw = image.into_raw();
+    assert_eq!(raw.len(), 37 * 19 * 4);
+    assert_eq!(raw.capacity(), 37 * 19 * 4);
+}
+
+#[test]
 fn webp_frame_input_normalizes_shared_anmf_odd_padding() {
     let odd_shared = make_webp_with_anmf(b"VP8 ", b"abc", Some(0));
     let normalized = webp_frame_input(&odd_shared);
@@ -76,10 +91,16 @@ fn webp_frame_input_normalizes_shared_anmf_odd_padding() {
     assert!(matches!(webp_frame_input(&even_subchunk), Cow::Borrowed(_)));
 
     let odd_missing_pad = make_webp_with_anmf(b"VP8 ", b"abc", None);
-    assert!(matches!(webp_frame_input(&odd_missing_pad), Cow::Borrowed(_)));
+    assert!(matches!(
+        webp_frame_input(&odd_missing_pad),
+        Cow::Borrowed(_)
+    ));
 
     let odd_nonzero_pad = make_webp_with_anmf(b"VP8 ", b"abc", Some(1));
-    assert!(matches!(webp_frame_input(&odd_nonzero_pad), Cow::Borrowed(_)));
+    assert!(matches!(
+        webp_frame_input(&odd_nonzero_pad),
+        Cow::Borrowed(_)
+    ));
 
     let truncated = &odd_shared[..14];
     assert!(matches!(webp_frame_input(truncated), Cow::Borrowed(_)));
@@ -87,16 +108,33 @@ fn webp_frame_input_normalizes_shared_anmf_odd_padding() {
 }
 
 #[test]
-fn render_svg_scales_and_returns_straight_rgba() {
+fn render_svg_scales_and_returns_premultiplied_rgba() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="rgb(255,0,0)" fill-opacity="0.5"/></svg>"#;
     let rendered = render_svg(svg, 64).expect("render svg");
-    assert_eq!(rendered.width(), 64);
-    assert_eq!(rendered.height(), 32);
+    let DecodedThumbnail::Premultiplied {
+        width,
+        height,
+        rgba,
+    } = rendered
+    else {
+        panic!("expected premultiplied SVG output");
+    };
+    assert_eq!((width, height), (64, 32));
+    assert_eq!(rgba.len(), (width * height * 4) as usize);
 
-    let pixel = rendered.get_pixel(32, 16).0;
+    let offset = ((16 * width + 32) * 4) as usize;
+    let pixel = &rgba[offset..offset + 4];
     assert!(pixel[3] >= 120 && pixel[3] <= 136, "alpha={}", pixel[3]);
-    assert!(pixel[0] >= 245, "expected straight red channel, got {pixel:?}");
+    assert!(
+        pixel[0] >= 120 && pixel[0] <= 136,
+        "expected premultiplied red channel, got {pixel:?}"
+    );
     assert!(pixel[1] <= 10 && pixel[2] <= 10, "pixel={pixel:?}");
+
+    let first_db = EMPTY_SVG_FONTS.get().expect("empty fontdb cached").clone();
+    let _ = render_svg(svg, 32).expect("second svg render");
+    let second_db = EMPTY_SVG_FONTS.get().expect("empty fontdb still cached");
+    assert!(Arc::ptr_eq(&first_db, second_db));
 }
 
 #[test]
@@ -108,14 +146,21 @@ fn render_svg_enforces_limits_and_handles_invalid_inputs() {
     assert!(render_svg(b"<svg><broken", 64).is_err());
 
     let external_href = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image href="https://example.invalid/x.png" width="16" height="16"/><rect width="16" height="16" fill="blue"/></svg>"#;
-    let img = render_svg(external_href, 32).expect("external href should be ignored");
-    assert_eq!(img.width(), 32);
-    assert_eq!(img.height(), 32);
-    assert_eq!(img.get_pixel(8, 8).0[2], 255);
+    let DecodedThumbnail::Premultiplied {
+        width,
+        height,
+        rgba,
+    } = render_svg(external_href, 32).expect("external href should be ignored")
+    else {
+        panic!("expected premultiplied SVG output");
+    };
+    assert_eq!((width, height), (32, 32));
+    let offset = ((8 * width + 8) * 4) as usize;
+    assert_eq!(rgba[offset + 2], 255);
 
     let fixture = std::fs::read(repo_test_file("gfl-spinner.svg")).expect("read svg fixture");
     let rendered = render_svg(&fixture, 128).expect("render svg fixture");
-    assert!(rendered.width().max(rendered.height()) == 128);
+    assert_eq!(rendered.width().max(rendered.height()), 128);
 }
 
 #[test]
@@ -129,8 +174,21 @@ fn decode_first_frame_rejects_invalid_and_oversized_inputs() {
         "Image input exceeds the thumbnail limit."
     );
 
-    let non_image = vec![0xA5u8; MAX_SVG_BYTES + 1];
-    assert!(decode_first_frame(&non_image, 64).is_err());
+    let non_image_binary = vec![0xA5u8; MAX_SVG_BYTES + 1];
+    let started = Instant::now();
+    assert!(decode_first_frame(&non_image_binary, 64).is_err());
+    assert!(
+        started.elapsed().as_millis() < 500,
+        "oversized binary input should fail fast"
+    );
+
+    let non_image_ascii = vec![b'A'; MAX_SVG_BYTES + 1];
+    let started = Instant::now();
+    assert!(decode_first_frame(&non_image_ascii, 64).is_err());
+    assert!(
+        started.elapsed().as_millis() < 500,
+        "oversized ASCII non-image should skip full UTF-8 scan"
+    );
 
     let mut oversized_svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".to_vec();
     oversized_svg.resize(MAX_SVG_BYTES + 1, b' ');
@@ -149,7 +207,10 @@ fn decode_first_frame_rejects_invalid_and_oversized_inputs() {
 #[test]
 fn decode_first_frame_decodes_png_apng_webp_avif_and_svg() {
     let small_png = encode_png(32, 16, [10, 200, 30, 255]);
-    let decoded = decode_first_frame(&small_png, 64).expect("small png");
+    let DecodedThumbnail::Straight(decoded) = decode_first_frame(&small_png, 64).expect("small png")
+    else {
+        panic!("expected straight RGBA for PNG");
+    };
     assert_eq!((decoded.width(), decoded.height()), (32, 16));
     assert_eq!(decoded.get_pixel(0, 0).0, [10, 200, 30, 255]);
 
@@ -162,18 +223,23 @@ fn decode_first_frame_decodes_png_apng_webp_avif_and_svg() {
     let capped = decode_first_frame(&wide_png, 4096).expect("capped png");
     assert_eq!(capped.width(), MAX_THUMBNAIL_DIMENSION);
 
-    for rel in [
-        "apng/export_1785518835803.apng",
-        "apng/still_single_frame.apng",
-        "webp/still_single_frame.webp",
-        "webp/Mine_(Idol)_S2_09.webp",
-        "avif/still_single_frame.avif",
-        "avif/export_1788174887667.avif",
-        "gfl-spinner.svg",
+    for (rel, expect_premultiplied) in [
+        ("apng/export_1785518835803.apng", false),
+        ("apng/still_single_frame.apng", false),
+        ("webp/still_single_frame.webp", false),
+        ("webp/Mine_(Idol)_S2_09.webp", false),
+        ("avif/still_single_frame.avif", false),
+        ("avif/export_1788174887667.avif", false),
+        ("gfl-spinner.svg", true),
     ] {
         let bytes = std::fs::read(repo_test_file(rel)).expect("read fixture");
         let thumb = decode_first_frame(&bytes, 128).unwrap_or_else(|e| panic!("{rel}: {e}"));
         assert!(thumb.width() > 0 && thumb.width() <= 128, "{rel}");
         assert!(thumb.height() > 0 && thumb.height() <= 128, "{rel}");
+        assert_eq!(
+            matches!(thumb, DecodedThumbnail::Premultiplied { .. }),
+            expect_premultiplied,
+            "{rel}"
+        );
     }
 }

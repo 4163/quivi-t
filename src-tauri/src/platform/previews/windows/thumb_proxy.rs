@@ -15,8 +15,10 @@ const S_OK: HResult = 0;
 const S_FALSE: HResult = 1;
 const E_POINTER: HResult = 0x80004003u32 as i32;
 const E_NOINTERFACE: HResult = 0x80004002u32 as i32;
+const E_FAIL: HResult = 0x80004005u32 as i32;
 const CLASS_E_NOAGGREGATION: HResult = 0x80040110u32 as i32;
 const CLASS_E_CLASSNOTAVAILABLE: HResult = 0x80040111u32 as i32;
+const CLSCTX_LOCAL_SERVER: u32 = 4;
 static OBJECTS: AtomicU32 = AtomicU32::new(0);
 static LOCKS: AtomicU32 = AtomicU32::new(0);
 
@@ -253,11 +255,23 @@ unsafe extern "system" fn create(
     if !outer.is_null() {
         return CLASS_E_NOAGGREGATION;
     }
+    if *iid != IID_UNKNOWN && *iid != IID_THUMBNAIL && *iid != IID_STREAM_INIT {
+        return E_NOINTERFACE;
+    }
     let mut remote = ptr::null_mut();
     // Explicit local-server context prevents recursively loading this DLL.
-    let status = CoCreateInstance(&CLASS_ID, ptr::null_mut(), 4, &IID_THUMBNAIL, &mut remote);
+    let status = CoCreateInstance(
+        &CLASS_ID,
+        ptr::null_mut(),
+        CLSCTX_LOCAL_SERVER,
+        &IID_THUMBNAIL,
+        &mut remote,
+    );
     if status < 0 {
         return status;
+    }
+    if remote.is_null() {
+        return E_FAIL;
     }
     let mut remote_initialize = ptr::null_mut();
     let remote_table = *(remote as *const *const UnknownVtable);
@@ -265,6 +279,10 @@ unsafe extern "system" fn create(
     if status < 0 {
         release_remote(remote);
         return status;
+    }
+    if remote_initialize.is_null() {
+        release_remote(remote);
+        return E_FAIL;
     }
     let owner = Box::into_raw(Box::new(Proxy {
         thumbnail: ProxyInterface {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::formats::{is_archive_ext, is_image_ext, FormatCategory};
 use std::collections::{HashMap, HashSet};
 
 #[cfg(windows)]
@@ -93,27 +94,98 @@ fn supported_formats_and_icons_have_22_way_parity() {
 #[test]
 fn progid_and_command_format_conventions_match_supported_formats() {
     let exe = r"C:\Program Files\QuiviT\quivit.exe";
-    let cmd = format!(r#""{}" "%1""#, exe);
-    assert_eq!(cmd, r#""C:\Program Files\QuiviT\quivit.exe" "%1""#);
+    assert_eq!(
+        open_command_for(exe),
+        r#""C:\Program Files\QuiviT\quivit.exe" "%1""#
+    );
 
     for fmt in SUPPORTED_FORMATS {
-        let progid = format!("QuiviT.{}", fmt.ext);
-        assert!(progid.starts_with("QuiviT."));
+        let progid = progid_for(fmt.ext);
+        assert_eq!(progid, format!("QuiviT.{}", fmt.ext));
         assert_eq!(
-            format!(r"Software\Classes\{progid}\shell\open\command"),
-            format!(r"Software\Classes\QuiviT.{}\shell\open\command", fmt.ext)
-        );
-        assert_eq!(
-            format!(
-                r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{}\UserChoice",
-                fmt.ext
-            ),
+            userchoice_path_for(fmt.ext),
             format!(
                 r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{}\UserChoice",
                 fmt.ext
             )
         );
     }
+}
+
+#[test]
+fn provision_format_icons_uses_stamp_fast_path_and_repairs_missing_icon() {
+    let dir = TempDir::new("provision-icons");
+    provision_format_icons(dir.path()).unwrap();
+    let icon_dir = dir.path().join("icons");
+    assert!(icons_stamp_matches(&icon_dir, expected_icon_stamp()));
+
+    let png_path = icon_dir.join("png.ico");
+    let before_modified = std::fs::metadata(&png_path).unwrap().modified().unwrap();
+    provision_format_icons(dir.path()).unwrap();
+    let after_modified = std::fs::metadata(&png_path).unwrap().modified().unwrap();
+    assert_eq!(before_modified, after_modified);
+
+    std::fs::write(&png_path, b"bad").unwrap();
+    assert!(!icons_stamp_matches(&icon_dir, expected_icon_stamp()));
+    provision_format_icons(dir.path()).unwrap();
+    assert!(icons_stamp_matches(&icon_dir, expected_icon_stamp()));
+    assert_eq!(
+        std::fs::metadata(&png_path).unwrap().len(),
+        find_format_icon_bytes("png.ico").unwrap().len() as u64
+    );
+}
+
+#[test]
+fn ensure_format_icon_in_dir_writes_known_and_skips_unknown() {
+    let dir = TempDir::new("ensure-icon");
+    assert!(ensure_format_icon_in_dir(dir.path(), "unknown_ext").is_none());
+    assert!(ensure_format_icon_in_dir(dir.path(), "").is_none());
+
+    let path = ensure_format_icon_in_dir(dir.path(), ".CBZ").unwrap();
+    assert_eq!(path, dir.path().join("cbz.ico"));
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        find_format_icon_bytes("cbz.ico").unwrap()
+    );
+}
+
+#[test]
+fn should_stage_on_launch_checks_sidecar_version_and_proxy_presence() {
+    let dir = TempDir::new("launch-stage");
+    let host = dir.path().join(previews::host::PREVIEWS_BIN_NAME);
+    let proxy = previews::host::proxy_path_for(&host);
+    let sidecar = previews::host::sidecar_path_for(&host);
+    let normal_args = vec![OsString::from("quivit.exe")];
+    let file_args = vec![OsString::from("quivit.exe"), OsString::from(r"C:\test.png")];
+
+    assert!(should_stage_on_launch(&normal_args, &host));
+    assert!(should_stage_on_launch(&file_args, &host));
+
+    std::fs::write(&host, b"stub-host").unwrap();
+    assert!(should_stage_on_launch(&file_args, &host));
+
+    let stale = previews::host::PreviewsSidecar {
+        preview_version: previews::PREVIEW_HOST_VERSION - 1,
+        profile: "release".into(),
+        sha256: "abc".into(),
+        app_path: None,
+        proxy_sha256: None,
+    };
+    std::fs::write(&sidecar, serde_json::to_string(&stale).unwrap()).unwrap();
+    std::fs::write(&proxy, b"stub-proxy").unwrap();
+    assert!(should_stage_on_launch(&file_args, &host));
+
+    let fresh = previews::host::PreviewsSidecar {
+        preview_version: previews::PREVIEW_HOST_VERSION,
+        ..stale
+    };
+    std::fs::write(&sidecar, serde_json::to_string(&fresh).unwrap()).unwrap();
+    std::fs::remove_file(&proxy).unwrap();
+    assert!(should_stage_on_launch(&file_args, &host));
+
+    std::fs::write(&proxy, b"stub-proxy").unwrap();
+    assert!(!should_stage_on_launch(&file_args, &host));
+    assert!(should_stage_on_launch(&normal_args, &host));
 }
 
 #[cfg(windows)]

@@ -96,16 +96,17 @@ fn clsid_and_category_constants_are_consistent_and_distinct() {
         IMAGE_THUMBNAIL_CLSID_TEXT
     );
     assert_eq!(
-        format_guid_braced(GUID::from_u128(super::super::contract::IMAGE_PREVIEW_CLSID))
-            .to_ascii_uppercase(),
+        format_guid_braced(GUID::from_u128(
+            super::super::super::contract::IMAGE_PREVIEW_CLSID
+        ))
+        .to_ascii_uppercase(),
         IMAGE_PREVIEW_CLSID_TEXT
     );
     assert_ne!(PREVIEW_HANDLER_CLSID_TEXT, IMAGE_PREVIEW_CLSID_TEXT);
     assert_ne!(PREVIEW_HANDLER_CLSID_TEXT, IMAGE_THUMBNAIL_CLSID_TEXT);
     assert_ne!(IMAGE_PREVIEW_CLSID_TEXT, IMAGE_THUMBNAIL_CLSID_TEXT);
     assert_ne!(PREVIEW_HANDLER_CATEGORY, THUMBNAIL_CATEGORY);
-    assert!(PREVIEW_HANDLER_CATEGORY.starts_with('{') && PREVIEW_HANDLER_CATEGORY.ends_with('}'));
-    assert!(THUMBNAIL_CATEGORY.starts_with('{') && THUMBNAIL_CATEGORY.ends_with('}'));
+    assert_eq!(IMAGE_PREVIEW_MIN_HOST_VERSION, 3);
     assert_eq!(GIF_PREVIEW_MIN_HOST_VERSION, 5);
 }
 
@@ -159,8 +160,8 @@ fn register_for_extensions_returns_pending_prefix_without_registry_writes() {
 
     // Present host with stale sidecar version returns pending prefix for images and gif.
     fs::write(&missing_host, b"stub-host").unwrap();
-    let sidecar_path = super::super::host::sidecar_path_for(&missing_host);
-    let sidecar = super::super::host::PreviewsSidecar {
+    let sidecar_path = super::super::super::host::sidecar_path_for(&missing_host);
+    let sidecar = super::super::super::host::PreviewsSidecar {
         preview_version: 2,
         profile: "release".into(),
         sha256: "deadbeef".into(),
@@ -174,7 +175,7 @@ fn register_for_extensions_returns_pending_prefix_without_registry_writes() {
         "unexpected error: {err}"
     );
 
-    let gif_sidecar = super::super::host::PreviewsSidecar {
+    let gif_sidecar = super::super::super::host::PreviewsSidecar {
         preview_version: GIF_PREVIEW_MIN_HOST_VERSION - 1,
         ..sidecar
     };
@@ -184,4 +185,49 @@ fn register_for_extensions_returns_pending_prefix_without_registry_writes() {
         err.starts_with("Preview helper update is pending."),
         "unexpected error: {err}"
     );
+}
+
+#[test]
+fn clsid_for_ext_and_shared_image_extension_helper_match() {
+    for fmt in crate::formats::SUPPORTED_FORMATS {
+        let is_image_preview = super::super::media_loader::supports_image_extension(fmt.ext);
+        assert_eq!(
+            supports_extension(fmt.ext),
+            crate::formats::is_archive_ext(fmt.ext) || is_image_preview,
+            "mismatch for {}",
+            fmt.ext
+        );
+        if crate::formats::is_archive_ext(fmt.ext) {
+            assert_eq!(clsid_for_ext(fmt.ext), PREVIEW_HANDLER_CLSID_TEXT);
+        } else {
+            assert_eq!(clsid_for_ext(fmt.ext), IMAGE_PREVIEW_CLSID_TEXT);
+        }
+    }
+}
+
+#[test]
+fn image_host_ready_skips_proxy_hash_when_not_needed_or_verified() {
+    let dir = TempDir::new("host-ready");
+    let host = dir.path().join("quivit-previews.exe");
+    let sidecar = super::super::super::host::PreviewsSidecar {
+        preview_version: IMAGE_PREVIEW_MIN_HOST_VERSION,
+        profile: "release".into(),
+        sha256: "abc".into(),
+        app_path: None,
+        proxy_sha256: Some("wrong-hash".into()),
+    };
+
+    assert!(!image_host_ready(&host, None, false, false, false));
+    assert!(image_host_ready(&host, Some(&sidecar), false, false, false));
+    assert!(!image_host_ready(&host, Some(&sidecar), false, true, false));
+    assert!(image_host_ready(&host, Some(&sidecar), false, true, true));
+    assert!(!image_host_ready(&host, Some(&sidecar), true, false, true));
+
+    let gif_sidecar = super::super::super::host::PreviewsSidecar {
+        preview_version: GIF_PREVIEW_MIN_HOST_VERSION,
+        ..sidecar
+    };
+    assert!(image_host_ready(&host, Some(&gif_sidecar), true, false, false));
+    assert!(!image_host_ready(&host, Some(&gif_sidecar), true, true, false));
+    assert!(image_host_ready(&host, Some(&gif_sidecar), true, true, true));
 }

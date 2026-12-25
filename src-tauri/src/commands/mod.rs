@@ -4,6 +4,7 @@ pub mod config;
 pub mod directory;
 #[cfg(windows)]
 pub mod drop;
+pub mod icons;
 pub mod library;
 pub mod network;
 pub mod registry;
@@ -17,6 +18,7 @@ pub use config::*;
 pub use directory::*;
 #[cfg(windows)]
 pub use drop::*;
+pub use icons::*;
 pub use library::*;
 pub use network::*;
 pub use registry::*;

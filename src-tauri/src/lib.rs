@@ -19,9 +19,6 @@ mod fs_fixtures;
 use std::sync::{Mutex, RwLock};
 use tauri::{Emitter, Manager};
 
-use archives::*;
-use commands::*;
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let startup = crate::config::load_startup_config();
@@ -60,8 +57,8 @@ pub fn run() {
     }
 
     builder = builder
-        .manage(RwLock::new(ArchiveCache::new(cache_mb)))
-        .manage(Mutex::new(WatcherState::new()))
+        .manage(RwLock::new(archives::ArchiveCache::new(cache_mb)))
+        .manage(Mutex::new(commands::watchers::WatcherState::new()))
         .manage(crate::network::DownloadCancelFlag::new())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -111,11 +108,11 @@ pub fn run() {
         });
 
     builder = builder.invoke_handler(tauri::generate_handler![
-        read_directory,
-        find_directory_metadata,
-        list_archive,
-        drop_archive_cache,
-        prefetch_archive_entries,
+        commands::directory::read_directory,
+        commands::directory::find_directory_metadata,
+        commands::archives::list_archive,
+        commands::archives::drop_archive_cache,
+        commands::archives::prefetch_archive_entries,
         commands::config::load_config,
         commands::config::get_config_dir,
         commands::config::get_active_config_info,
@@ -131,61 +128,59 @@ pub fn run() {
         commands::windows::fit_options_window,
         commands::windows::open_metadata_window,
         commands::windows::fit_metadata_window,
-        get_drives,
-        watch_directory,
-        open_in_explorer,
-        get_path_kind,
-        get_file_sizes,
-        read_text_file,
-        write_text_file,
-        get_default_dir,
-        get_ico_frames,
-        get_archive_ico_frames,
-        get_native_icon,
-        invalidate_native_icon_cache,
-        get_format_status,
-        get_preview_diagnostics,
-        sync_preview_associations,
-        apply_associations,
-        register_associations,
-        unregister_associations,
-        get_initial_args,
+        commands::directory::get_drives,
+        commands::watchers::watch_directory,
+        commands::shell::open_in_explorer,
+        commands::directory::get_path_kind,
+        commands::directory::get_file_sizes,
+        commands::directory::read_text_file,
+        commands::directory::write_text_file,
+        commands::shell::get_default_dir,
+        commands::archives::get_ico_frames,
+        commands::archives::get_archive_ico_frames,
+        commands::icons::get_native_icon,
+        commands::icons::invalidate_native_icon_cache,
+        commands::registry::get_format_status,
+        commands::registry::sync_preview_associations,
+        commands::registry::apply_associations,
+        commands::registry::unregister_associations,
+        commands::shell::get_initial_args,
         commands::windows::show_window,
         commands::windows::hide_to_tray,
         commands::windows::cancel_deferred_context_menu,
         commands::windows::update_theme,
-        pick_folder,
-        check_is_animated,
-        check_media_audio,
-        resolve_archive_temp_origin,
-        fetch_text,
-        fetch_extractor_text,
-        fetch_bytes,
-        download_to_file,
-        get_library_dir,
-        get_default_library_dir,
-        move_library,
-        library_move_in_progress,
-        rebind_library_watcher,
-        create_placeholder_files,
-        remove_file,
-        remove_directory,
-        read_library_tree,
-        cancel_download,
-        verify_image_magic,
-        scan_container_max_width,
-        cancel_width_scan,
-        scan_container_dimensions,
-        cancel_dims_scan,
-        probe_media_dimensions,
+        commands::shell::pick_folder,
+        commands::animation::check_is_animated,
+        commands::animation::check_media_audio,
+        commands::archives::resolve_archive_temp_origin,
+        commands::network::fetch_text,
+        commands::network::fetch_extractor_text,
+        commands::network::fetch_bytes,
+        commands::network::download_to_file,
+        commands::library::get_library_dir,
+        commands::library::get_default_library_dir,
+        commands::library::move_library,
+        commands::library::library_move_in_progress,
+        commands::watchers::rebind_library_watcher,
+        commands::directory::create_placeholder_files,
+        commands::directory::remove_file,
+        commands::directory::remove_directory,
+        commands::directory::read_library_tree,
+        commands::network::cancel_download,
+        commands::network::verify_image_magic,
+        commands::animation::scan_container_max_width,
+        commands::animation::cancel_width_scan,
+        commands::animation::scan_container_dimensions,
+        commands::animation::cancel_dims_scan,
+        commands::animation::probe_media_dimensions,
         #[cfg(windows)]
-        enable_native_drop,
+        commands::drop::enable_native_drop,
         #[cfg(windows)]
-        describe_drop,
+        commands::drop::describe_drop,
         #[cfg(windows)]
-        release_drop,
+        commands::drop::release_drop,
         #[cfg(windows)]
-        save_dropped_image
+        commands::drop::save_dropped_image
     ]);
 
     crate::protocol::register_quivit_protocol(builder)
@@ -204,7 +199,9 @@ pub fn run() {
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 crate::config::apply_pending_config_to_disk();
-                if let Some(cache) = app_handle.try_state::<std::sync::RwLock<ArchiveCache>>() {
+                if let Some(cache) =
+                    app_handle.try_state::<std::sync::RwLock<archives::ArchiveCache>>()
+                {
                     if let Ok(mut guard) = cache.write() {
                         guard.drop_all_archives();
                     }

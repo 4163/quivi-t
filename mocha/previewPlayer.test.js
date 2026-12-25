@@ -155,6 +155,9 @@ function createHarness(options = {}) {
     style: createStyleDeclaration(),
     onload: null,
     onerror: null,
+    removeAttribute(name) {
+      if (name === 'src') imageSrc = '';
+    },
     get src() {
       return imageSrc;
     },
@@ -207,16 +210,19 @@ function createHarness(options = {}) {
 
   const windowEvents = createEventTarget();
   const windowObj = {
+    location: { search: options.search ?? '' },
     addEventListener: windowEvents.addEventListener,
     dispatch: windowEvents.dispatch,
     getListeners: windowEvents.getListeners,
   };
 
+  const createdBlobs = [];
   const createdBlobUrls = [];
   const revokedBlobUrls = [];
   const urlMock = {
-    createObjectURL() {
+    createObjectURL(blob) {
       const id = `blob:mock/${createdBlobUrls.length + 1}`;
+      createdBlobs.push({ id, blob });
       createdBlobUrls.push(id);
       return id;
     },
@@ -250,6 +256,8 @@ function createHarness(options = {}) {
     document,
     window: windowObj,
     fetch: fetchMock,
+    Blob,
+    URLSearchParams,
     DOMParser: MockDOMParser,
     CSSStyleSheet: MockCSSStyleSheet,
     URL: urlMock,
@@ -284,6 +292,7 @@ function createHarness(options = {}) {
     clearCalls,
     rafQueue,
     cancelledRafs,
+    createdBlobs,
     createdBlobUrls,
     revokedBlobUrls,
     setNow(value) {
@@ -383,17 +392,18 @@ function createMockImageDecoder({
   return { MockImageDecoder, instances };
 }
 
-describe('preview_player.js (classic script baseline)', () => {
-  it('loads cleanly as a classic non-module script in Node vm', async () => {
-    const { MockImageDecoder } = createMockImageDecoder({
-      frames: [{ displayWidth: 16, displayHeight: 16, duration: 100000 }],
-    });
+describe('preview_player.js (classic script)', () => {
+  it('loads cleanly as a classic non-module script in Node vm and exposes warm entrypoints', async () => {
     const harness = createHarness({
-      contentType: 'image/png',
-      ImageDecoder: MockImageDecoder,
+      search: '?v=1&animated=0&kind=raster',
     });
     await flushMicrotasks();
-    assert.ok(harness.mediaLoads.length >= 1);
+
+    assert.equal(typeof harness.window.__quivitPreviewLoad, 'function');
+    assert.equal(typeof harness.window.__quivitPreviewReset, 'function');
+    assert.deepEqual(harness.mediaLoads, [
+      { via: 'img.src', url: '/media?v=1' },
+    ]);
   });
 
   it('registers capture-phase dragover and drop blockers', async () => {
@@ -419,7 +429,6 @@ describe('preview_player.js (classic script baseline)', () => {
       assert.equal(prevented, true);
       assert.equal(event.dataTransfer.dropEffect, 'none');
 
-      // Missing dataTransfer must not throw.
       let preventedNoTransfer = false;
       harness.document.dispatch(type, {
         preventDefault() {
@@ -430,7 +439,7 @@ describe('preview_player.js (classic script baseline)', () => {
     }
   });
 
-  describe('SVG dimension parsing (applySvgSize)', () => {
+  describe('SVG dimension parsing and single-fetch Blob rendering', () => {
     const unitCases = [
       ['120px', '40px', '120px', '40px'],
       ['2.5cm', '3cm', '2.5cm', '3cm'],
@@ -509,17 +518,20 @@ describe('preview_player.js (classic script baseline)', () => {
       assert.equal(harness.image.style.getPropertyValue('--svg-height'), '');
     });
 
-    it('records 2 /media loads for SVG (fetch + showNative img.src)', async () => {
+    it('fetches /media once for SVG, renders via Blob URL, and revokes on close', async () => {
       const harness = createHarness({
+        search: '?v=2&animated=0&kind=svg',
         contentType: 'image/svg+xml',
         bodyText: '<svg width="64" height="64"></svg>',
       });
       await flushMicrotasks();
 
-      assert.deepEqual(harness.mediaLoads, [
-        { via: 'fetch', url: '/media' },
-        { via: 'img.src', url: '/media' },
-      ]);
+      const serverFetches = harness.mediaLoads.filter((entry) => entry.url.startsWith('/media'));
+      assert.deepEqual(serverFetches, [{ via: 'fetch', url: '/media?v=2' }]);
+      assert.equal(harness.createdBlobUrls.length, 1);
+      assert.equal(harness.image.src, harness.createdBlobUrls[0]);
+      assert.equal(harness.createdBlobs[0].blob.type, 'image/svg+xml');
+
       harness.image.onload();
       assert.equal(harness.statusEl.classList.contains('hidden'), true);
       assert.equal(harness.image.classList.contains('hidden'), false);
@@ -528,6 +540,9 @@ describe('preview_player.js (classic script baseline)', () => {
       assert.equal(harness.statusEl.textContent, 'Unable to display this image.');
       assert.equal(harness.statusEl.classList.contains('hidden'), false);
       assert.equal(harness.image.classList.contains('hidden'), true);
+
+      harness.window.dispatch('pagehide');
+      assert.deepEqual(harness.revokedBlobUrls, [harness.createdBlobUrls[0]]);
     });
   });
 
@@ -587,9 +602,9 @@ describe('preview_player.js (classic script baseline)', () => {
     it('clamps frame duration to [10, 60000] ms and defaults missing duration to 100 ms', async () => {
       const { MockImageDecoder, instances } = createMockImageDecoder({
         frames: [
-          { displayWidth: 32, displayHeight: 32, duration: 0 },        // -> 100 ms
-          { displayWidth: 32, displayHeight: 32, duration: 1000 },     // 1 ms -> 10 ms
-          { displayWidth: 32, displayHeight: 32, duration: 120000000 }, // 120 s -> 60000 ms
+          { displayWidth: 32, displayHeight: 32, duration: 0 },
+          { displayWidth: 32, displayHeight: 32, duration: 1000 },
+          { displayWidth: 32, displayHeight: 32, duration: 120000000 },
         ],
       });
       const harness = createHarness({
@@ -599,25 +614,21 @@ describe('preview_player.js (classic script baseline)', () => {
       });
       await flushMicrotasks();
 
-      // Frame 0 painted at startTime=1000 with default duration=100 => deadline=1100.
       assert.deepEqual(instances[0].decodeCalls, [0]);
       await harness.runNextRaf(1099);
       assert.deepEqual(instances[0].decodeCalls, [0]);
 
-      // Reaching 1100 decodes frame 1 (clamped to 10 ms => deadline=1110).
       await harness.runNextRaf(1100);
       assert.deepEqual(instances[0].decodeCalls, [0, 1]);
       await harness.runNextRaf(1109);
       assert.deepEqual(instances[0].decodeCalls, [0, 1]);
 
-      // Reaching 1110 decodes frame 2 (clamped to 60000 ms => deadline=61110).
       harness.setNow(1110);
       await harness.runNextRaf(1110);
       assert.deepEqual(instances[0].decodeCalls, [0, 1, 2]);
       await harness.runNextRaf(61109);
       assert.deepEqual(instances[0].decodeCalls, [0, 1, 2]);
 
-      // Reaching 61110 wraps back to frame 0.
       harness.setNow(61110);
       await harness.runNextRaf(61110);
       assert.deepEqual(instances[0].decodeCalls, [0, 1, 2, 0]);
@@ -627,8 +638,8 @@ describe('preview_player.js (classic script baseline)', () => {
       const { MockImageDecoder, instances } = createMockImageDecoder({
         tracks: [{ animated: true, selected: true, frameCount: 2, repetitionCount: 1 }],
         frames: [
-          { displayWidth: 32, displayHeight: 32, duration: 50000 }, // 50 ms
-          { displayWidth: 32, displayHeight: 32, duration: 80000 }, // 80 ms -> held to 2000 ms
+          { displayWidth: 32, displayHeight: 32, duration: 50000 },
+          { displayWidth: 32, displayHeight: 32, duration: 80000 },
         ],
       });
       const harness = createHarness({
@@ -638,17 +649,14 @@ describe('preview_player.js (classic script baseline)', () => {
       });
       await flushMicrotasks();
 
-      // Advance to frame 1 (last frame) at t=1050.
       harness.setNow(1050);
       await harness.runNextRaf(1050);
       assert.deepEqual(instances[0].decodeCalls, [0, 1]);
 
-      // Must still hold at t=1050 + 1999 = 3049.
       harness.setNow(3049);
       await harness.runNextRaf(3049);
       assert.deepEqual(instances[0].decodeCalls, [0, 1]);
 
-      // Releases and wraps to frame 0 at t=1050 + 2000 = 3050.
       harness.setNow(3050);
       await harness.runNextRaf(3050);
       assert.deepEqual(instances[0].decodeCalls, [0, 1, 0]);
@@ -700,7 +708,7 @@ describe('preview_player.js (classic script baseline)', () => {
       assert.equal(harness.canvas.classList.contains('hidden'), false);
     });
 
-    it('shows load error when frameCount is 0 and closes decoder', async () => {
+    it('surfaces specific readable-frames error when frameCount is 0 and closes decoder', async () => {
       const { MockImageDecoder, instances } = createMockImageDecoder({
         tracks: [{ animated: false, selected: true, frameCount: 0, repetitionCount: Infinity }],
       });
@@ -710,7 +718,26 @@ describe('preview_player.js (classic script baseline)', () => {
       });
       await flushMicrotasks();
 
-      assert.equal(harness.statusEl.textContent, 'Unable to load this image preview.');
+      assert.equal(harness.statusEl.textContent, 'Image contains no readable frames.');
+      assert.equal(harness.statusEl.classList.contains('hidden'), false);
+      assert.equal(instances[0].closed, true);
+    });
+
+    it('surfaces specific canvas error when 2d context is unavailable', async () => {
+      const { MockImageDecoder, instances } = createMockImageDecoder({
+        frames: [
+          { displayWidth: 32, displayHeight: 32, duration: 50000 },
+          { displayWidth: 32, displayHeight: 32, duration: 50000 },
+        ],
+      });
+      const harness = createHarness({
+        contentType: 'image/gif',
+        canvasContext: null,
+        ImageDecoder: MockImageDecoder,
+      });
+      await flushMicrotasks();
+
+      assert.equal(harness.statusEl.textContent, 'Canvas is unavailable.');
       assert.equal(harness.statusEl.classList.contains('hidden'), false);
       assert.equal(instances[0].closed, true);
     });
@@ -740,12 +767,34 @@ describe('preview_player.js (classic script baseline)', () => {
     });
   });
 
-  describe('static raster fallback and baseline /media loads', () => {
-    it('closes decoder, calls showNative, and triggers 2 /media loads when frameCount < 2', async () => {
+  describe('single /media fetch for static rasters and fallbacks', () => {
+    it('loads static raster directly via img.src without fetch or ImageDecoder', async () => {
       const { MockImageDecoder, instances } = createMockImageDecoder({
         frames: [{ displayWidth: 64, displayHeight: 64, duration: 0 }],
       });
       const harness = createHarness({
+        search: '?v=3&animated=0&kind=raster',
+        contentType: 'image/webp',
+        ImageDecoder: MockImageDecoder,
+      });
+      await flushMicrotasks();
+
+      assert.equal(instances.length, 0);
+      assert.equal(harness.createdBlobUrls.length, 0);
+      assert.deepEqual(harness.mediaLoads, [
+        { via: 'img.src', url: '/media?v=3' },
+      ]);
+      harness.image.onload();
+      assert.equal(harness.image.classList.contains('hidden'), false);
+      assert.equal(harness.statusEl.classList.contains('hidden'), true);
+    });
+
+    it('falls back to showNative via Blob URL on single-frame animated hint with 1 /media fetch', async () => {
+      const { MockImageDecoder, instances } = createMockImageDecoder({
+        frames: [{ displayWidth: 64, displayHeight: 64, duration: 0 }],
+      });
+      const harness = createHarness({
+        search: '?v=4&animated=1&kind=raster',
         contentType: 'image/png',
         ImageDecoder: MockImageDecoder,
       });
@@ -753,49 +802,54 @@ describe('preview_player.js (classic script baseline)', () => {
 
       assert.equal(instances[0].closed, true);
       assert.equal(harness.rafQueue.size, 0);
-      assert.deepEqual(harness.mediaLoads, [
-        { via: 'fetch', url: '/media' },
-        { via: 'img.src', url: '/media' },
-      ]);
+      const serverFetches = harness.mediaLoads.filter((entry) => entry.url.startsWith('/media'));
+      assert.deepEqual(serverFetches, [{ via: 'fetch', url: '/media?v=4' }]);
+      assert.equal(harness.createdBlobUrls.length, 1);
+      assert.equal(harness.image.src, harness.createdBlobUrls[0]);
+
+      harness.image.onload();
+      assert.equal(harness.image.classList.contains('hidden'), false);
+      assert.equal(harness.statusEl.classList.contains('hidden'), true);
+    });
+
+    it('falls back to showNative via Blob URL when ImageDecoder is unavailable (1 /media fetch)', async () => {
+      const harness = createHarness({
+        search: '?v=5&animated=1&kind=raster',
+        contentType: 'image/webp',
+        ImageDecoder: undefined,
+      });
+      await flushMicrotasks();
+
+      const serverFetches = harness.mediaLoads.filter((entry) => entry.url.startsWith('/media'));
+      assert.deepEqual(serverFetches, [{ via: 'fetch', url: '/media?v=5' }]);
+      assert.equal(harness.createdBlobUrls.length, 1);
+      assert.equal(harness.image.src, harness.createdBlobUrls[0]);
+      harness.image.onload();
+      assert.equal(harness.image.classList.contains('hidden'), false);
+      assert.equal(harness.statusEl.classList.contains('hidden'), true);
+    });
+
+    it('falls back to showNative via Blob URL when ImageDecoder.isTypeSupported returns false', async () => {
+      const { MockImageDecoder } = createMockImageDecoder({ supported: false });
+      const harness = createHarness({
+        search: '?v=6&animated=1&kind=raster',
+        contentType: 'image/avif',
+        ImageDecoder: MockImageDecoder,
+      });
+      await flushMicrotasks();
+
+      const serverFetches = harness.mediaLoads.filter((entry) => entry.url.startsWith('/media'));
+      assert.deepEqual(serverFetches, [{ via: 'fetch', url: '/media?v=6' }]);
+      assert.equal(harness.createdBlobUrls.length, 1);
+      assert.equal(harness.image.src, harness.createdBlobUrls[0]);
       harness.image.onload();
       assert.equal(harness.image.classList.contains('hidden'), false);
       assert.equal(harness.statusEl.classList.contains('hidden'), true);
     });
   });
 
-  describe('error and unsupported format paths', () => {
-    it('shows unsupported error when ImageDecoder is unavailable', async () => {
-      const harness = createHarness({
-        contentType: 'image/webp',
-        ImageDecoder: undefined,
-      });
-      await flushMicrotasks();
-
-      assert.equal(
-        harness.statusEl.textContent,
-        'This WebView2 runtime does not support animated previews for this format.'
-      );
-      assert.equal(harness.statusEl.classList.contains('hidden'), false);
-      assert.equal(harness.canvas.classList.contains('hidden'), true);
-      assert.equal(harness.image.classList.contains('hidden'), true);
-    });
-
-    it('shows unsupported error when ImageDecoder.isTypeSupported returns false', async () => {
-      const { MockImageDecoder } = createMockImageDecoder({ supported: false });
-      const harness = createHarness({
-        contentType: 'image/avif',
-        ImageDecoder: MockImageDecoder,
-      });
-      await flushMicrotasks();
-
-      assert.equal(
-        harness.statusEl.textContent,
-        'This WebView2 runtime does not support animated previews for this format.'
-      );
-      assert.equal(harness.statusEl.classList.contains('hidden'), false);
-    });
-
-    it('shows load error on HTTP non-OK response', async () => {
+  describe('error surfacing and warm controller reload/reset', () => {
+    it('surfaces specific Image is unavailable error on HTTP non-OK response', async () => {
       const { MockImageDecoder } = createMockImageDecoder();
       const harness = createHarness({
         ok: false,
@@ -804,16 +858,71 @@ describe('preview_player.js (classic script baseline)', () => {
       });
       await flushMicrotasks();
 
-      assert.equal(harness.statusEl.textContent, 'Unable to load this image preview.');
+      assert.equal(harness.statusEl.textContent, 'Image is unavailable.');
       assert.equal(harness.statusEl.classList.contains('hidden'), false);
       assert.equal(harness.canvas.classList.contains('hidden'), true);
       assert.equal(harness.image.classList.contains('hidden'), true);
+    });
+
+    it('revokes Blob URLs, clears SVG styles, and reloads cleanly across warm controller switches', async () => {
+      let currentResponse = {
+        ok: true,
+        headers: { get: () => 'image/svg+xml' },
+        text: async () => '<svg width="120px" height="80px"></svg>',
+        arrayBuffer: async () => new ArrayBuffer(8),
+      };
+      const harness = createHarness({
+        search: '?v=1&animated=0&kind=svg',
+        fetchImpl: async () => currentResponse,
+      });
+      await flushMicrotasks();
+
+      assert.equal(harness.image.classList.contains('vector'), true);
+      assert.equal(harness.image.style.getPropertyValue('--svg-width'), '120px');
+      assert.equal(harness.image.style.getPropertyValue('--svg-height'), '80px');
+      assert.equal(harness.createdBlobUrls.length, 1);
+      const firstBlob = harness.createdBlobUrls[0];
+
+      // Warm reload to a static raster revokes prior Blob URL and clears SVG state.
+      harness.window.__quivitPreviewLoad(2, false, 'raster');
+      await flushMicrotasks();
+
+      assert.deepEqual(harness.revokedBlobUrls, [firstBlob]);
+      assert.equal(harness.image.classList.contains('vector'), false);
+      assert.equal(harness.image.style.getPropertyValue('--svg-width'), '');
+      assert.equal(harness.image.style.getPropertyValue('--svg-height'), '');
+      assert.equal(harness.image.src, '/media?v=2');
+      harness.image.onload();
+      assert.equal(harness.image.classList.contains('hidden'), false);
+
+      // Warm reset hides elements and clears src cleanly.
+      harness.window.__quivitPreviewReset();
+      assert.equal(harness.image.classList.contains('hidden'), true);
+      assert.equal(harness.canvas.classList.contains('hidden'), true);
+      assert.equal(harness.statusEl.classList.contains('hidden'), true);
+      assert.equal(harness.image.src, '');
+
+      // Warm reload recovers cleanly even after an error.
+      currentResponse = {
+        ok: false,
+        headers: { get: () => 'text/plain' },
+        text: async () => '',
+        arrayBuffer: async () => new ArrayBuffer(0),
+      };
+      harness.window.__quivitPreviewLoad(3, true, 'raster');
+      await flushMicrotasks();
+      assert.equal(harness.statusEl.textContent, 'Image is unavailable.');
+
+      harness.window.__quivitPreviewLoad(4, false, 'raster');
+      await flushMicrotasks();
+      assert.equal(harness.statusEl.textContent, '');
+      assert.equal(harness.image.src, '/media?v=4');
     });
   });
 
   describe('lifecycle cleanup', () => {
     for (const eventName of ['pagehide', 'beforeunload']) {
-      it(`${eventName} closes decoder and cancels pending rAF`, async () => {
+      it(`${eventName} closes decoder, revokes Blob URLs, and cancels pending rAF`, async () => {
         const { MockImageDecoder, instances } = createMockImageDecoder({
           frames: [
             { displayWidth: 16, displayHeight: 16, duration: 50000 },

@@ -1,3 +1,5 @@
+#[cfg(windows)]
+pub(crate) mod associations;
 pub mod attributes;
 #[cfg(windows)]
 pub mod context_menu;

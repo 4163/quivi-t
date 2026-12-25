@@ -14,7 +14,36 @@ const MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION: u32 = 32_768;
 const MAX_THUMBNAIL_DIMENSION: u32 = 1_024;
 const MAX_SVG_BYTES: usize = 16 * 1024 * 1024;
+const SVG_SNIFF_BYTES: usize = 4_096;
+const AVIF_DECODE_THREADS: usize = 1;
 static SVG_FONTS: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
+static EMPTY_SVG_FONTS: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
+
+#[derive(Debug)]
+pub(super) enum DecodedThumbnail {
+    Straight(RgbaImage),
+    Premultiplied {
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    },
+}
+
+impl DecodedThumbnail {
+    pub(super) fn width(&self) -> u32 {
+        match self {
+            Self::Straight(image) => image.width(),
+            Self::Premultiplied { width, .. } => *width,
+        }
+    }
+
+    pub(super) fn height(&self) -> u32 {
+        match self {
+            Self::Straight(image) => image.height(),
+            Self::Premultiplied { height, .. } => *height,
+        }
+    }
+}
 
 fn check_dimensions(width: u32, height: u32) -> Result<(), String> {
     if width == 0
@@ -33,11 +62,19 @@ fn rgba_from_pixels(
     height: usize,
     pixels: impl Iterator<Item = [u8; 4]>,
 ) -> Result<RgbaImage, String> {
-    let width = u32::try_from(width).map_err(|_| "Invalid image width.")?;
-    let height = u32::try_from(height).map_err(|_| "Invalid image height.")?;
-    check_dimensions(width, height)?;
-    let bytes: Vec<u8> = pixels.flatten().collect();
-    RgbaImage::from_raw(width, height, bytes).ok_or_else(|| "Invalid decoded pixel count.".into())
+    let width_u32 = u32::try_from(width).map_err(|_| "Invalid image width.")?;
+    let height_u32 = u32::try_from(height).map_err(|_| "Invalid image height.")?;
+    check_dimensions(width_u32, height_u32)?;
+    let byte_len = width
+        .checked_mul(height)
+        .and_then(|count| count.checked_mul(4))
+        .ok_or("Decoded image exceeds the thumbnail limit.")?;
+    let mut bytes = Vec::with_capacity(byte_len);
+    for pixel in pixels {
+        bytes.extend_from_slice(&pixel);
+    }
+    RgbaImage::from_raw(width_u32, height_u32, bytes)
+        .ok_or_else(|| "Invalid decoded pixel count.".into())
 }
 
 fn decode_avif(bytes: &[u8]) -> Result<DynamicImage, String> {
@@ -59,8 +96,14 @@ fn decode_avif(bytes: &[u8]) -> Result<DynamicImage, String> {
     {
         check_dimensions(alpha.max_frame_width.get(), alpha.max_frame_height.get())?;
     }
-    let mut decoder = Avif::from_parsed_avif_data(parsed, &aom_decode::Config { threads: 2 })
-        .map_err(|error| error.to_string())?;
+    // Single-threaded per worker; thumb_server bounds total concurrency via semaphore.
+    let mut decoder = Avif::from_parsed_avif_data(
+        parsed,
+        &aom_decode::Config {
+            threads: AVIF_DECODE_THREADS,
+        },
+    )
+    .map_err(|error| error.to_string())?;
     let decoded = decoder.convert().map_err(|error| error.to_string())?;
     let rgba = match decoded {
         Image::RGB8(image) => rgba_from_pixels(
@@ -109,7 +152,7 @@ fn decode_avif(bytes: &[u8]) -> Result<DynamicImage, String> {
     Ok(DynamicImage::ImageRgba8(rgba))
 }
 
-fn render_svg(bytes: &[u8], cx: u32) -> Result<RgbaImage, String> {
+fn render_svg(bytes: &[u8], cx: u32) -> Result<DecodedThumbnail, String> {
     use resvg::{tiny_skia, usvg};
     if bytes.len() > MAX_SVG_BYTES {
         return Err("SVG input exceeds the thumbnail limit.".into());
@@ -126,7 +169,9 @@ fn render_svg(bytes: &[u8], cx: u32) -> Result<RgbaImage, String> {
             })
             .clone()
     } else {
-        Arc::new(usvg::fontdb::Database::new())
+        EMPTY_SVG_FONTS
+            .get_or_init(|| Arc::new(usvg::fontdb::Database::new()))
+            .clone()
     };
     let mut options = usvg::Options {
         fontdb: fonts,
@@ -166,16 +211,11 @@ fn render_svg(bytes: &[u8], cx: u32) -> Result<RgbaImage, String> {
         tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
-    let mut pixels = pixmap.take();
-    for pixel in pixels.chunks_exact_mut(4) {
-        let alpha = u16::from(pixel[3]);
-        if alpha != 0 && alpha != 255 {
-            for channel in &mut pixel[..3] {
-                *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
-            }
-        }
-    }
-    RgbaImage::from_raw(width, height, pixels).ok_or_else(|| "Invalid SVG thumbnail pixels.".into())
+    Ok(DecodedThumbnail::Premultiplied {
+        width,
+        height,
+        rgba: pixmap.take(),
+    })
 }
 
 fn decode_limits() -> image::Limits {
@@ -223,7 +263,7 @@ fn webp_frame_input(bytes: &[u8]) -> Cow<'_, [u8]> {
     Cow::Owned(normalized)
 }
 
-pub(super) fn decode_first_frame(bytes: &[u8], cx: u32) -> Result<RgbaImage, String> {
+pub(super) fn decode_first_frame(bytes: &[u8], cx: u32) -> Result<DecodedThumbnail, String> {
     if cx == 0 {
         return Err("Thumbnail size is outside the supported range.".into());
     }
@@ -238,10 +278,20 @@ pub(super) fn decode_first_frame(bytes: &[u8], cx: u32) -> Result<RgbaImage, Str
         match image::guess_format(bytes) {
             Ok(format) => format,
             Err(error) => {
-                if std::str::from_utf8(bytes)
-                    .is_ok_and(|text| text.contains("<svg") || text.contains(":svg"))
-                {
-                    return render_svg(bytes, cx);
+                if bytes.len() <= MAX_SVG_BYTES {
+                    if std::str::from_utf8(bytes)
+                        .is_ok_and(|text| text.contains("<svg") || text.contains(":svg"))
+                    {
+                        return render_svg(bytes, cx);
+                    }
+                } else {
+                    let head = &bytes[..bytes.len().min(SVG_SNIFF_BYTES)];
+                    if head
+                        .windows(4)
+                        .any(|part| part == b"<svg" || part == b":svg")
+                    {
+                        return Err("SVG input exceeds the thumbnail limit.".into());
+                    }
                 }
                 return Err(error.to_string());
             }
@@ -249,12 +299,9 @@ pub(super) fn decode_first_frame(bytes: &[u8], cx: u32) -> Result<RgbaImage, Str
     };
     let image = match format {
         ImageFormat::Png => {
-            let mut decoder =
+            let decoder =
                 image::codecs::png::PngDecoder::with_limits(Cursor::new(bytes), decode_limits())
                     .map_err(|error| error.to_string())?;
-            decoder
-                .set_limits(decode_limits())
-                .map_err(|error| error.to_string())?;
             if decoder.is_apng().map_err(|error| error.to_string())? {
                 let frame = decoder
                     .apng()
@@ -293,9 +340,11 @@ pub(super) fn decode_first_frame(bytes: &[u8], cx: u32) -> Result<RgbaImage, Str
 
     let (width, height) = (image.width(), image.height());
     if width <= cx && height <= cx {
-        return Ok(image.into_rgba8());
+        return Ok(DecodedThumbnail::Straight(image.into_rgba8()));
     }
-    Ok(image.thumbnail(cx, cx).into_rgba8())
+    Ok(DecodedThumbnail::Straight(
+        image.thumbnail(cx, cx).into_rgba8(),
+    ))
 }
 
 #[cfg(test)]

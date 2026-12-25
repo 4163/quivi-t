@@ -17,12 +17,11 @@ mod avif_sequence;
 
 #[cfg(windows)]
 pub use windows::{
-    log_event, register_for_extensions_with_host, run_server,
-    run_thumbnail_server,
-    unregister_for_extensions, PREVIEW_HANDLER_CATEGORY, PREVIEW_HANDLER_CLSID_TEXT,
-    detect_svg_shell_handlers, preserve_svg_handlers, has_foreign_progid_handlers,
-    supports_extension, has_thumbnail, IMAGE_PREVIEW_CLSID_TEXT, IMAGE_THUMBNAIL_CLSID_TEXT,
-    THUMBNAIL_CATEGORY,
+    log_event, register_for_extensions_with_host, register_for_extensions_with_host_verified,
+    run_server, run_thumbnail_server, sync_image_thumbnail_overlay, unregister_for_extensions,
+    PREVIEW_HANDLER_CATEGORY, PREVIEW_HANDLER_CLSID_TEXT, detect_svg_shell_handlers,
+    preserve_svg_handlers, has_foreign_progid_handlers, supports_extension, has_thumbnail,
+    IMAGE_PREVIEW_CLSID_TEXT, IMAGE_THUMBNAIL_CLSID_TEXT, THUMBNAIL_CATEGORY,
 };
 
 pub use host::{

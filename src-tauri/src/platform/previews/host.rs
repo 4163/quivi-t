@@ -6,6 +6,8 @@
 //! the running exe bytes with tmp plus rename. Override folders never change
 //! the path, and the e2e suite stages nothing.
 
+use std::fmt::Write as _;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 /// Bump only on preview contract change. App only changes do not bump.
@@ -15,6 +17,7 @@ pub const PREVIEWS_BIN_NAME: &str = "quivit-previews.exe";
 pub const PREVIEWS_SIDECAR_NAME: &str = "quivit-previews.version";
 pub const PREVIEWS_PANE_ARG: &str = "--previews-pane";
 const PREVIEWS_THUMB_ARG: &str = "--previews-thumb";
+const HASH_BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PreviewsSidecar {
@@ -39,8 +42,8 @@ pub fn proxy_is_healthy(host_path: &Path, sidecar: &PreviewsSidecar) -> bool {
     #[cfg(windows)]
     {
         sidecar.proxy_sha256.as_ref().is_some_and(|expected| {
-            std::fs::read(proxy_path_for(host_path))
-                .is_ok_and(|bytes| compute_sha256_hex(&bytes) == *expected)
+            compute_file_sha256_hex(&proxy_path_for(host_path))
+                .is_ok_and(|actual| actual == *expected)
         })
     }
     #[cfg(not(windows))]
@@ -50,18 +53,29 @@ pub fn proxy_is_healthy(host_path: &Path, sidecar: &PreviewsSidecar) -> bool {
     }
 }
 
+fn rename_or_cleanup(tmp: &Path, target: &Path) -> Result<(), String> {
+    if let Err(error) = std::fs::rename(tmp, target) {
+        let _ = std::fs::remove_file(tmp);
+        return Err(locked_retry_message(&error.to_string()));
+    }
+    Ok(())
+}
+
+fn write_bytes_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = tmp_for(target);
+    std::fs::write(&tmp, bytes).map_err(|error| locked_retry_message(&error.to_string()))?;
+    rename_or_cleanup(&tmp, target)
+}
+
 fn stage_proxy(host_path: &Path) -> Result<Option<String>, String> {
     #[cfg(windows)]
     {
         let hash = compute_sha256_hex(THUMBNAIL_PROXY_BYTES);
         let path = proxy_path_for(host_path);
-        if std::fs::read(&path).is_ok_and(|bytes| compute_sha256_hex(&bytes) == hash) {
+        if compute_file_sha256_hex(&path).is_ok_and(|existing| existing == hash) {
             return Ok(Some(hash));
         }
-        let tmp = tmp_for(&path);
-        std::fs::write(&tmp, THUMBNAIL_PROXY_BYTES)
-            .map_err(|error| locked_retry_message(&error.to_string()))?;
-        std::fs::rename(&tmp, &path).map_err(|error| locked_retry_message(&error.to_string()))?;
+        write_bytes_atomic(&path, THUMBNAIL_PROXY_BYTES)?;
         Ok(Some(hash))
     }
     #[cfg(not(windows))]
@@ -75,14 +89,6 @@ fn stage_proxy(host_path: &Path) -> Result<Option<String>, String> {
 pub(crate) enum HostAction {
     Stage,
     Keep,
-}
-
-pub fn embedded_profile() -> &'static str {
-    if cfg!(debug_assertions) {
-        "debug"
-    } else {
-        "release"
-    }
 }
 
 /// Always the global bin path. Portable included, override folders ignored.
@@ -123,16 +129,35 @@ pub fn is_stale_registration(current_server: Option<&str>, host_path: &Path) -> 
     }
 }
 
+fn format_digest_hex(digest: &[u8]) -> String {
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 pub fn compute_sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    let digest = hasher.finalize();
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
+    format_digest_hex(&hasher.finalize())
+}
+
+pub fn compute_file_sha256_hex(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let file = std::fs::File::open(path)?;
+    let mut reader = BufReader::with_capacity(HASH_BUFFER_BYTES, file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let read = reader.read(&mut buf)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
     }
-    out
+    Ok(format_digest_hex(&hasher.finalize()))
 }
 
 fn tmp_for(path: &Path) -> PathBuf {
@@ -176,25 +201,36 @@ pub fn read_sidecar(sidecar_path: &Path) -> Option<PreviewsSidecar> {
 
 fn write_sidecar_atomic(sidecar_path: &Path, sidecar: &PreviewsSidecar) -> Result<(), String> {
     let text = serde_json::to_string_pretty(sidecar).map_err(|e| e.to_string())?;
-    let tmp = tmp_for(sidecar_path);
     if let Some(parent) = sidecar_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&tmp, text.as_bytes()).map_err(|e| locked_retry_message(&e.to_string()))?;
-    std::fs::rename(&tmp, sidecar_path).map_err(|e| locked_retry_message(&e.to_string()))?;
-    Ok(())
+    write_bytes_atomic(sidecar_path, text.as_bytes())
+}
+
+fn copy_streaming(source: &Path, target: &Path) -> std::io::Result<()> {
+    let src = std::fs::File::open(source)?;
+    let dst = std::fs::File::create(target)?;
+    let mut reader = BufReader::with_capacity(HASH_BUFFER_BYTES, src);
+    let mut writer = std::io::BufWriter::with_capacity(HASH_BUFFER_BYTES, dst);
+    std::io::copy(&mut reader, &mut writer)?;
+    std::io::Write::flush(&mut writer)
 }
 
 fn stage_copy(source_exe: &Path, host_path: &Path) -> Result<String, String> {
-    let bytes =
-        std::fs::read(source_exe).map_err(|e| format!("Failed to read the running exe: {e}"))?;
-    let sha256 = compute_sha256_hex(&bytes);
+    let sha256 = compute_file_sha256_hex(source_exe)
+        .map_err(|e| format!("Failed to read the running exe: {e}"))?;
+    if host_path.is_file() && compute_file_sha256_hex(host_path).is_ok_and(|h| h == sha256) {
+        return Ok(sha256);
+    }
     if let Some(parent) = host_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let tmp = tmp_for(host_path);
-    std::fs::write(&tmp, &bytes).map_err(|e| locked_retry_message(&e.to_string()))?;
-    std::fs::rename(&tmp, host_path).map_err(|e| locked_retry_message(&e.to_string()))?;
+    copy_streaming(source_exe, &tmp).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        locked_retry_message(&e.to_string())
+    })?;
+    rename_or_cleanup(&tmp, host_path)?;
     Ok(sha256)
 }
 
@@ -262,12 +298,10 @@ pub(crate) fn ensure_previews_host_from(
 
     let staged = read_sidecar(&sidecar_path);
     let hash_ok = match (&staged, host_path.exists()) {
-        (Some(sidecar), true) => match std::fs::read(host_path) {
-            Ok(bytes) => {
-                compute_sha256_hex(&bytes) == sidecar.sha256 && proxy_is_healthy(host_path, sidecar)
-            }
-            Err(_) => false,
-        },
+        (Some(sidecar), true) => {
+            compute_file_sha256_hex(host_path).is_ok_and(|actual| actual == sidecar.sha256)
+                && proxy_is_healthy(host_path, sidecar)
+        }
         _ => false,
     };
     match decide_host_action(staged.as_ref(), hash_ok, embedded_version, false) {
@@ -312,17 +346,6 @@ pub fn ensure_previews_host() -> Result<PathBuf, String> {
         PREVIEW_HOST_VERSION,
         cfg!(debug_assertions),
     )
-}
-
-/// Diagnostics helper. Reports what is on disk without staging anything.
-pub fn staged_host_info() -> (PathBuf, bool, Option<PreviewsSidecar>) {
-    let host_path = resolve_previews_host_path();
-    if host_path.as_os_str().is_empty() {
-        return (host_path, false, None);
-    }
-    let exists = host_path.exists();
-    let sidecar = read_sidecar(&sidecar_path_for(&host_path));
-    (host_path, exists, sidecar)
 }
 
 #[cfg(test)]

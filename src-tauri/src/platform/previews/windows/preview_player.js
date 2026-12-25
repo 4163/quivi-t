@@ -5,7 +5,9 @@ const MAX_CANVAS_PIXELS = 16 * 1024 * 1024;
 const MAX_CANVAS_EDGE = 4096;
 const MIN_REPLAY_HOLD_MS = 2000;
 let decoder = null;
+let activeBlobUrl = null;
 let stopped = false;
+let loadToken = 0;
 let frameIndex = 0;
 let frameCount = 0;
 let holdAtLoopEnd = false;
@@ -24,6 +26,30 @@ for (const type of ['dragover', 'drop']) {
   document.addEventListener(type, blockDragDrop, true);
 }
 
+function revokeBlobUrl() {
+  if (!activeBlobUrl) return;
+  const url = activeBlobUrl;
+  activeBlobUrl = null;
+  try { URL.revokeObjectURL(url); } catch { /* Already revoked. */ }
+}
+
+function stopPlayback() {
+  cancelAnimationFrame(raf);
+  raf = 0;
+  decoding = false;
+  frameIndex = 0;
+  frameCount = 0;
+  holdAtLoopEnd = false;
+  duration = 100;
+  deadline = 0;
+  context = null;
+  if (decoder) {
+    try { decoder.close(); } catch { /* Already closed. */ }
+    decoder = null;
+  }
+  revokeBlobUrl();
+}
+
 function showError(message) {
   status.textContent = message;
   status.classList.remove('hidden');
@@ -31,23 +57,57 @@ function showError(message) {
   image.classList.add('hidden');
 }
 
-function close() {
-  stopped = true;
-  cancelAnimationFrame(raf);
-  if (decoder) {
-    try { decoder.close(); } catch { /* Already closed. */ }
-    decoder = null;
+function errorMessage(err) {
+  if (err && typeof err.message === 'string' && err.message.trim()) {
+    return err.message;
   }
+  return 'Unable to load this image preview.';
 }
 
-function showNative() {
+function close() {
+  stopped = true;
+  loadToken += 1;
+  stopPlayback();
+}
+
+function resetView() {
+  stopped = false;
+  loadToken += 1;
+  stopPlayback();
+  image.onload = null;
+  image.onerror = null;
+  image.classList.add('hidden');
+  image.classList.remove('vector');
+  image.style.removeProperty('--svg-width');
+  image.style.removeProperty('--svg-height');
+  if (typeof image.removeAttribute === 'function') {
+    image.removeAttribute('src');
+  } else {
+    image.src = '';
+  }
+  canvas.classList.add('hidden');
+  status.classList.add('hidden');
+  status.textContent = '';
+}
+
+function showNative(url, token) {
   image.onload = () => {
-    if (stopped) return;
+    if (stopped || token !== loadToken) return;
     status.classList.add('hidden');
+    canvas.classList.add('hidden');
     image.classList.remove('hidden');
   };
-  image.onerror = () => showError('Unable to display this image.');
-  image.src = '/media';
+  image.onerror = () => {
+    if (stopped || token !== loadToken) return;
+    showError('Unable to display this image.');
+  };
+  image.src = url;
+}
+
+function showNativeBlob(blob, token) {
+  revokeBlobUrl();
+  activeBlobUrl = URL.createObjectURL(blob);
+  showNative(activeBlobUrl, token);
 }
 
 function applySvgSize(text) {
@@ -68,11 +128,11 @@ function applySvgSize(text) {
   }
 }
 
-async function paintFrame(index, first = false) {
+async function paintFrame(index, first = false, token = loadToken) {
   const result = await decoder.decode({ frameIndex: index });
   const frame = result.image;
   try {
-    if (stopped) return;
+    if (stopped || token !== loadToken) return;
     if (first) {
       const width = frame.displayWidth;
       const height = frame.displayHeight;
@@ -97,12 +157,14 @@ async function paintFrame(index, first = false) {
 }
 
 async function tick(now) {
-  if (stopped || document.hidden || decoding) return;
+  const token = loadToken;
+  if (stopped || document.hidden || decoding || !decoder) return;
   if (now >= deadline) {
     decoding = true;
     try {
       frameIndex = (frameIndex + 1) % frameCount;
-      await paintFrame(frameIndex);
+      await paintFrame(frameIndex, false, token);
+      if (stopped || token !== loadToken) return;
       // Loop boundaries use paint time so catch-up cannot consume the end hold or first frame.
       if (holdAtLoopEnd && (frameIndex === frameCount - 1 || frameIndex === 0)) {
         deadline = performance.now() + duration;
@@ -111,17 +173,23 @@ async function tick(now) {
       }
       if (now - deadline > 1000) deadline = performance.now() + duration;
     } catch {
-      if (!stopped) showError('Unable to continue this animation.');
-      close();
+      if (!stopped && token === loadToken) {
+        showError('Unable to continue this animation.');
+        stopPlayback();
+      }
+      return;
     } finally {
-      decoding = false;
+      if (token === loadToken) decoding = false;
     }
   }
-  if (!stopped && !document.hidden) raf = requestAnimationFrame(tick);
+  if (!stopped && token === loadToken && !document.hidden && decoder) {
+    raf = requestAnimationFrame(tick);
+  }
 }
 
 document.addEventListener('visibilitychange', () => {
   cancelAnimationFrame(raf);
+  raf = 0;
   if (!stopped && decoder && context && !document.hidden && !decoding) {
     deadline = performance.now() + duration;
     raf = requestAnimationFrame(tick);
@@ -130,27 +198,64 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', close);
 window.addEventListener('beforeunload', close);
 
-async function start() {
+function parseInitialOptions() {
+  const search = typeof window !== 'undefined' && window.location ? window.location.search : '';
+  if (!search) return { version: null, animated: null, kind: null };
+  const params = new URLSearchParams(search);
+  const version = params.get('v');
+  const animatedParam = params.get('animated');
+  const animated = animatedParam === '1' ? true : animatedParam === '0' ? false : null;
+  const kind = params.get('kind');
+  return { version, animated, kind };
+}
+
+function mediaUrl(version) {
+  return version !== null && version !== undefined && version !== ''
+    ? `/media?v=${encodeURIComponent(String(version))}`
+    : '/media';
+}
+
+async function start(options = {}) {
+  const token = loadToken;
+  const url = mediaUrl(options.version);
+  const kind = options.kind ?? null;
+  const animated = options.animated ?? null;
+
   try {
-    const response = await fetch('/media');
+    if (kind === 'raster' && animated === false) {
+      showNative(url, token);
+      return;
+    }
+
+    const response = await fetch(url);
+    if (stopped || token !== loadToken) return;
     if (!response.ok) throw new Error('Image is unavailable.');
-    const type = response.headers.get('content-type').split(';')[0];
-    if (type === 'image/svg+xml') {
+
+    const contentTypeHeader = response.headers.get('content-type') || '';
+    const type = contentTypeHeader.split(';')[0].trim().toLowerCase();
+
+    if (kind === 'svg' || type === 'image/svg+xml') {
       const text = await response.text();
-      if (stopped) return;
+      if (stopped || token !== loadToken) return;
       applySvgSize(text);
-      showNative();
+      showNativeBlob(new Blob([text], { type: 'image/svg+xml' }), token);
       return;
     }
-    if (typeof ImageDecoder === 'undefined' || !await ImageDecoder.isTypeSupported(type)) {
-      showError('This WebView2 runtime does not support animated previews for this format.');
-      return;
-    }
+
     const bytes = await response.arrayBuffer();
-    if (stopped) return;
+    if (stopped || token !== loadToken) return;
+
+    if (typeof ImageDecoder === 'undefined' || !await ImageDecoder.isTypeSupported(type)) {
+      if (stopped || token !== loadToken) return;
+      showNativeBlob(new Blob([bytes], { type: type || 'application/octet-stream' }), token);
+      return;
+    }
+    if (stopped || token !== loadToken) return;
+
     decoder = new ImageDecoder({ data: bytes, type });
     await Promise.all([decoder.completed, decoder.tracks.ready]);
-    if (stopped) return;
+    if (stopped || token !== loadToken) return;
+
     for (const track of decoder.tracks) {
       if (track.animated) {
         track.selected = true;
@@ -164,16 +269,26 @@ async function start() {
     if (frameCount < 2) {
       decoder.close();
       decoder = null;
-      showNative();
+      showNativeBlob(new Blob([bytes], { type: type || 'application/octet-stream' }), token);
       return;
     }
-    await paintFrame(0, true);
+
+    await paintFrame(0, true, token);
+    if (stopped || token !== loadToken) return;
     deadline = performance.now() + duration;
     raf = requestAnimationFrame(tick);
-  } catch {
-    if (!stopped) showError('Unable to load this image preview.');
-    close();
+  } catch (err) {
+    if (!stopped && token === loadToken) {
+      showError(errorMessage(err));
+    }
+    stopPlayback();
   }
 }
 
-start();
+window.__quivitPreviewReset = resetView;
+window.__quivitPreviewLoad = (version, animated, kind) => {
+  resetView();
+  return start({ version, animated, kind });
+};
+
+start(parseInitialOptions());
