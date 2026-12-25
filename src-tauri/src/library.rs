@@ -17,10 +17,13 @@ const CONFIG_MOVE_LOCK_FILE: &str = "quivit-library-move.lock";
 const STAGING_PREFIX: &str = ".quivit-library-staging-";
 const RETIRED_LIBRARY_PATH_LIMIT: usize = 16;
 const REMOVE_SOURCE_BACKOFF_MS: &[u64] = &[25, 50, 100, 150, 200, 250];
+const RELOCATION_CANCEL_ERROR: &str =
+    "Library relocation is in progress. The pending write was cancelled.";
 #[cfg(windows)]
 const PUBLICATION_MUTEX: &str = "Local\\QuiviT.LibraryPublication";
 
 static MOVE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static MOVE_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
 struct LibraryMoveLock {
     config_lock: PathBuf,
@@ -32,6 +35,7 @@ struct LibraryMoveLock {
 
 impl Drop for LibraryMoveLock {
     fn drop(&mut self) {
+        MOVE_IN_PROGRESS.store(false, Ordering::Release);
         if !self.keep_library_lock {
             let _ = fs::remove_file(&self.library_lock);
         }
@@ -135,6 +139,7 @@ impl LibraryMoveLock {
             let _ = fs::remove_file(&config_lock);
             return Err(err);
         }
+        MOVE_IN_PROGRESS.store(true, Ordering::Release);
 
         Ok(Self {
             config_lock,
@@ -164,10 +169,17 @@ pub fn library_write_scope(path: &Path) -> Result<Option<PathBuf>, String> {
     Ok(path_is_within(path, &library_root).then_some(library_root))
 }
 
+pub(crate) fn ensure_relocation_inactive_in_process() -> Result<(), String> {
+    if MOVE_IN_PROGRESS.load(Ordering::Acquire) {
+        return Err(RELOCATION_CANCEL_ERROR.into());
+    }
+    Ok(())
+}
+
 pub fn ensure_library_root_writable(library_root: &Path) -> Result<(), String> {
     let config_lock = config::get_config_path().with_file_name(CONFIG_MOVE_LOCK_FILE);
     if config_lock.exists() || library_root.join(LIBRARY_MOVE_LOCK_FILE).exists() {
-        return Err("Library relocation is in progress. The pending write was cancelled.".into());
+        return Err(RELOCATION_CANCEL_ERROR.into());
     }
     Ok(())
 }
@@ -190,14 +202,14 @@ fn relocation_lock_ancestor(path: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn ensure_library_write_allowed(path: &Path) -> Result<(), String> {
+pub(crate) fn ensure_library_write_allowed_scoped(path: &Path) -> Result<Option<PathBuf>, String> {
     // The active root is always writable while no move is in flight. Resolve
     // it first so a stale retired entry can never lock out the Library: the
     // retired list is append-only history, and previous roots may coincide
     // with the current one after a move back to a prior location.
     if let Some(library_root) = library_write_scope(path)? {
         ensure_library_root_writable(&library_root)?;
-        return Ok(());
+        return Ok(Some(library_root));
     }
     let is_retired_path = config::retired_library_paths()
         .iter()
@@ -206,9 +218,13 @@ pub fn ensure_library_write_allowed(path: &Path) -> Result<(), String> {
         return Err("This Library location was retired by a live move. Reload QuiviT before downloading or changing its files.".into());
     }
     if relocation_lock_ancestor(path).is_some() {
-        return Err("Library relocation is in progress. The pending write was cancelled.".into());
+        return Err(RELOCATION_CANCEL_ERROR.into());
     }
-    Ok(())
+    Ok(None)
+}
+
+pub fn ensure_library_write_allowed(path: &Path) -> Result<(), String> {
+    ensure_library_write_allowed_scoped(path).map(|_| ())
 }
 
 #[derive(Debug)]

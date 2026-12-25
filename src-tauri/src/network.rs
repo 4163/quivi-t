@@ -1,20 +1,27 @@
+use image::{DynamicImage, GenericImage, GenericImageView, ImageBuffer, ImageReader, Pixel};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::path::{Component, Path};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(30);
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36 QuiviT/1.0";
 const MANIFEST_BASE_URL: &str = "https://raw.githubusercontent.com/4163/quivi-t/extractors/";
 const DOWNLOAD_CHUNK_SIZE: usize = 32 * 1024;
+const DOWNLOAD_WRITE_BUFFER_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_FETCH_TEXT_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_FETCH_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAGIC_HEAD_BYTES: usize = 16;
 pub(crate) const HEADER_VALUE_MAX_LEN: usize = 2048;
 pub(crate) const HEADER_MAP_MAX_ENTRIES: usize = 20;
 const DENIED_HEADERS: &[&str] = &["host", "content-length", "cookie", "authorization"];
 pub(crate) const DESCRAMBLE_JPEG_QUALITY: u8 = 95;
+const DESCRAMBLE_MAX_DIMENSION: u32 = 16_384;
+const DESCRAMBLE_MAX_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IDLE_SCOPES: usize = 64;
 
 /// Tile-grid descramble descriptor. The extractor computes the site-specific
@@ -126,13 +133,57 @@ static DL_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub(crate) static EXTRACTOR_CACHE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn get_agent() -> &'static ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
             .timeout(NETWORK_TIMEOUT)
             .user_agent(USER_AGENT)
             .build()
     })
+}
+
+fn build_get_request(
+    url: &str,
+    headers: Option<&HashMap<String, String>>,
+) -> Result<ureq::Request, String> {
+    let mut request = get_agent().get(url);
+    if let Some(h) = headers {
+        for (name, value) in sanitize_headers(h)? {
+            request = request.set(name, value);
+        }
+    }
+    Ok(request)
+}
+
+fn parse_content_length(response: &ureq::Response) -> Option<u64> {
+    response
+        .header("content-length")
+        .and_then(|value| value.parse::<u64>().ok())
+}
+
+fn read_bounded(
+    reader: impl Read,
+    max_bytes: usize,
+    content_length: Option<u64>,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    if let Some(length) = content_length {
+        if length > max_bytes as u64 {
+            return Err(format!("{label} exceeds {max_bytes} byte limit"));
+        }
+    }
+    let initial_capacity = content_length
+        .map(|length| (length as usize).min(max_bytes))
+        .unwrap_or(0);
+    let mut bytes = Vec::with_capacity(initial_capacity);
+    reader
+        .take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Failed to read response body: {e}"))?;
+    if bytes.len() > max_bytes {
+        return Err(format!("{label} exceeds {max_bytes} byte limit"));
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn sanitize_headers(
@@ -162,90 +213,107 @@ pub(crate) fn fetch_text(
     url: &str,
     headers: Option<&HashMap<String, String>>,
 ) -> Result<String, String> {
-    let agent = get_agent();
-    let mut request = agent.get(url);
-
-    if let Some(h) = headers {
-        for (name, value) in sanitize_headers(h)? {
-            request = request.set(name, value);
-        }
-    }
-
-    let response = request
+    let response = build_get_request(url, headers)?
         .call()
         .map_err(|e| format!("Network request failed: {e}"))?;
-
-    response
-        .into_string()
-        .map_err(|e| format!("Failed to read response body: {e}"))
+    let content_length = parse_content_length(&response);
+    let bytes = read_bounded(
+        response.into_reader(),
+        MAX_FETCH_TEXT_BYTES,
+        content_length,
+        "Response body",
+    )?;
+    String::from_utf8(bytes).map_err(|e| format!("Failed to read response body: {e}"))
 }
 
 pub(crate) fn fetch_bytes(
     url: &str,
     headers: Option<&HashMap<String, String>>,
 ) -> Result<String, String> {
-    let agent = get_agent();
-    let mut request = agent.get(url);
-
-    if let Some(h) = headers {
-        for (name, value) in sanitize_headers(h)? {
-            request = request.set(name, value);
-        }
-    }
-
-    let response = request
+    let response = build_get_request(url, headers)?
         .call()
         .map_err(|e| format!("Network request failed: {e}"))?;
-
-    let mut bytes = Vec::new();
-    response
-        .into_reader()
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Failed to read response body: {e}"))?;
-
+    let content_length = parse_content_length(&response);
+    let bytes = read_bounded(
+        response.into_reader(),
+        MAX_FETCH_BYTES,
+        content_length,
+        "Response body",
+    )?;
     Ok(crate::utils::base64_encode(&bytes))
+}
+
+#[cfg(debug_assertions)]
+fn local_extractors_dir() -> Option<&'static Path> {
+    static LOCAL_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    LOCAL_DIR
+        .get_or_init(|| {
+            if let Ok(cwd) = std::env::current_dir() {
+                for dir in cwd.ancestors() {
+                    let candidate = dir.join("extractors");
+                    if candidate.is_dir() {
+                        return Some(candidate);
+                    }
+                }
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(parent) = exe.parent() {
+                    for dir in parent.ancestors() {
+                        let candidate = dir.join("extractors");
+                        if candidate.is_dir() {
+                            return Some(candidate);
+                        }
+                    }
+                }
+            }
+            None
+        })
+        .as_deref()
+}
+
+#[cfg(not(debug_assertions))]
+fn local_extractors_dir() -> Option<&'static Path> {
+    None
+}
+
+fn read_local_extractor(
+    extractors_dir: &Path,
+    relative_path: &str,
+) -> Option<Result<String, String>> {
+    let local = extractors_dir.join(relative_path);
+    local.is_file().then(|| {
+        fs::read_to_string(&local).map_err(|e| format!("Failed to read local extractor: {e}"))
+    })
 }
 
 pub(crate) fn fetch_extractor_text(relative_path: &str) -> Result<String, String> {
     if !is_safe_extractor_path(relative_path) {
         return Err("Invalid extractor path".to_string());
     }
-    // Local-first: check working directory and ancestor directories for extractors/ (dev mode).
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut cur = Some(cwd.as_path());
-        while let Some(dir) = cur {
-            let local = dir.join("extractors").join(relative_path);
-            if local.is_file() {
-                return fs::read_to_string(&local)
-                    .map_err(|e| format!("Failed to read local extractor: {e}"));
-            }
-            cur = dir.parent();
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut cur = exe.parent();
-        while let Some(dir) = cur {
-            let local = dir.join("extractors").join(relative_path);
-            if local.is_file() {
-                return fs::read_to_string(&local)
-                    .map_err(|e| format!("Failed to read local extractor: {e}"));
-            }
-            cur = dir.parent();
+    if let Some(dir) = local_extractors_dir() {
+        if let Some(result) = read_local_extractor(dir, relative_path) {
+            return result;
         }
     }
     // Production checks the trusted registry source on every request. A
     // successful response replaces the disk cache; an outage falls back to
     // the last complete manifest or extractor source.
     let url = format!("{MANIFEST_BASE_URL}{relative_path}");
-    let agent = get_agent();
-    let remote = agent
-        .get(&url)
-        .call()
-        .map_err(|e| format!("Network request failed: {e}"))
+    let remote = build_get_request(&url, None)
+        .and_then(|request| {
+            request
+                .call()
+                .map_err(|e| format!("Network request failed: {e}"))
+        })
         .and_then(|response| {
-            response
-                .into_string()
-                .map_err(|e| format!("Failed to read response body: {e}"))
+            let content_length = parse_content_length(&response);
+            let bytes = read_bounded(
+                response.into_reader(),
+                MAX_FETCH_TEXT_BYTES,
+                content_length,
+                "Extractor source",
+            )?;
+            String::from_utf8(bytes).map_err(|e| format!("Failed to read response body: {e}"))
         });
 
     if let Ok(cache_path) = cached_extractor_path(relative_path) {
@@ -328,63 +396,13 @@ pub(crate) fn is_safe_extractor_path(relative_path: &str) -> bool {
         || path.extension().and_then(|extension| extension.to_str()) == Some("js")
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn download_to_file(
-    url: &str,
-    dest_path: &str,
-    request_id: Option<&str>,
-    queue_generation: Option<u64>,
-    threshold_percent: Option<u8>,
-    headers: Option<&HashMap<String, String>>,
-    xor_key: Option<&str>,
-    descramble: Option<&TileDescramble>,
-    cancel_token: &DownloadCancelToken,
-    on_threshold: impl FnOnce(DownloadThresholdEvent<'_>),
-) -> Result<(), String> {
-    let dest = Path::new(dest_path);
-    crate::library::ensure_library_write_allowed(dest)?;
-    let library_write_root = crate::library::library_write_scope(dest)?;
-    if let Some(library_root) = &library_write_root {
-        crate::library::ensure_library_root_writable(library_root)?;
-    }
-    if dest.is_file() && dest.metadata().map(|m| m.len() > 0).unwrap_or(false) {
-        return Ok(());
-    }
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create destination directory: {e}"))?;
-    }
-
-    let xor_bytes = match xor_key {
-        Some(key) => Some(
-            crate::utils::base64_decode_bytes(key)
-                .ok_or_else(|| "Invalid base64 XOR key".to_string())?,
-        ),
-        None => None,
-    };
-
-    let agent = get_agent();
-    let mut request = agent.get(url);
-
-    if let Some(h) = headers {
-        for (name, value) in sanitize_headers(h)? {
-            request = request.set(name, value);
-        }
-    }
-
-    let response = request
-        .call()
-        .map_err(|e| format!("Download request failed: {e}"))?;
-
-    // Fast-fail: abort before creating temp file if cancelled while waiting for response headers
-    if cancel_token.is_cancelled() {
-        return Err("Download cancelled".to_string());
-    }
-
-    // Stream download into a temporary file in OS temp directory so that
-    // chunk writes do not trigger filesystem watcher events in the gallery folder.
+fn download_temp_path(dest: &Path) -> PathBuf {
+    let dir = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     let temp_name = format!(
-        "quivit_dl_{}_{}_{}.tmp",
+        ".quivit_dl_{}_{}_{}.tmp",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -392,67 +410,62 @@ pub(crate) fn download_to_file(
             .unwrap_or(0),
         DL_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     );
-    let temp_dest = std::env::temp_dir().join(temp_name);
+    dir.join(temp_name)
+}
 
-    let content_length = response
-        .header("content-length")
-        .and_then(|value| value.parse::<u64>().ok());
-    let threshold_bytes = match (content_length, threshold_percent) {
-        (Some(length), Some(percent)) if (1..100).contains(&percent) => {
-            Some(length.saturating_mul(u64::from(percent)).saturating_add(99) / 100)
-        }
-        _ => None,
-    };
+fn apply_xor_chunk(buf: &mut [u8], key: &[u8], key_offset: &mut usize) {
+    if key.is_empty() {
+        return;
+    }
+    for byte in buf.iter_mut() {
+        *byte ^= key[*key_offset % key.len()];
+        *key_offset += 1;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stream_download_body(
+    mut reader: impl Read,
+    writer: &mut impl Write,
+    xor_bytes: Option<&[u8]>,
+    threshold_bytes: Option<u64>,
+    request_id: Option<&str>,
+    queue_generation: Option<u64>,
+    cancel_token: &DownloadCancelToken,
+    mut check_relocation: impl FnMut() -> Result<(), String>,
+    on_threshold: impl FnOnce(DownloadThresholdEvent<'_>),
+) -> Result<(), String> {
     let mut threshold_emitted = threshold_bytes.is_none();
     let mut on_threshold = Some(on_threshold);
     let mut bytes_written = 0_u64;
-    let mut reader = response.into_reader();
-    let mut file =
-        File::create(&temp_dest).map_err(|e| format!("Failed to create temp file: {e}"))?;
-
     let mut buf = vec![0u8; DOWNLOAD_CHUNK_SIZE];
     let mut xor_key_offset = 0usize;
+
     loop {
-        if let Some(library_root) = &library_write_root {
-            if let Err(err) = crate::library::ensure_library_root_writable(library_root) {
-                drop(file);
-                let _ = fs::remove_file(&temp_dest);
-                return Err(err);
-            }
-        }
+        check_relocation()?;
         if cancel_token.is_cancelled() {
-            drop(file);
-            let _ = fs::remove_file(&temp_dest);
             return Err("Download cancelled".to_string());
         }
 
-        let n = reader.read(&mut buf).map_err(|e| {
-            let _ = fs::remove_file(&temp_dest);
-            format!("Failed to read download content: {e}")
-        })?;
-
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("Failed to read download content: {e}"))?;
         if n == 0 {
             break;
         }
 
-        // Fast-fail: abort immediately if cancel arrived while blocked in socket read
+        // Fast-fail if cancel arrived while blocked in socket read.
         if cancel_token.is_cancelled() {
-            drop(file);
-            let _ = fs::remove_file(&temp_dest);
             return Err("Download cancelled".to_string());
         }
 
-        if let Some(ref key) = xor_bytes {
-            for byte in buf[..n].iter_mut() {
-                *byte ^= key[xor_key_offset % key.len()];
-                xor_key_offset += 1;
-            }
+        if let Some(key) = xor_bytes {
+            apply_xor_chunk(&mut buf[..n], key, &mut xor_key_offset);
         }
 
-        file.write_all(&buf[..n]).map_err(|e| {
-            let _ = fs::remove_file(&temp_dest);
-            format!("Failed to write download content: {e}")
-        })?;
+        writer
+            .write_all(&buf[..n])
+            .map_err(|e| format!("Failed to write download content: {e}"))?;
         bytes_written = bytes_written.saturating_add(n as u64);
 
         if !threshold_emitted && threshold_bytes.is_some_and(|threshold| bytes_written >= threshold)
@@ -469,7 +482,88 @@ pub(crate) fn download_to_file(
         }
     }
 
-    drop(file);
+    writer
+        .flush()
+        .map_err(|e| format!("Failed to write download content: {e}"))?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn download_to_file(
+    url: &str,
+    dest_path: &str,
+    request_id: Option<&str>,
+    queue_generation: Option<u64>,
+    threshold_percent: Option<u8>,
+    headers: Option<&HashMap<String, String>>,
+    xor_key: Option<&str>,
+    descramble: Option<&TileDescramble>,
+    cancel_token: &DownloadCancelToken,
+    on_threshold: impl FnOnce(DownloadThresholdEvent<'_>),
+) -> Result<(), String> {
+    let dest = Path::new(dest_path);
+    let library_write_root = crate::library::ensure_library_write_allowed_scoped(dest)?;
+    if dest.is_file() && dest.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+        return Ok(());
+    }
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create destination directory: {e}"))?;
+    }
+
+    let xor_bytes = match xor_key {
+        Some(key) => Some(
+            crate::utils::base64_decode_bytes(key)
+                .ok_or_else(|| "Invalid base64 XOR key".to_string())?,
+        ),
+        None => None,
+    };
+
+    let response = build_get_request(url, headers)?
+        .call()
+        .map_err(|e| format!("Download request failed: {e}"))?;
+
+    // Fast-fail before creating temp file if cancelled while waiting for headers.
+    if cancel_token.is_cancelled() {
+        return Err("Download cancelled".to_string());
+    }
+
+    // Stage in a hidden same-volume .tmp sibling (watchers ignore .tmp files)
+    // so finalization uses an atomic rename instead of a cross-volume copy.
+    let temp_dest = download_temp_path(dest);
+    let content_length = parse_content_length(&response);
+    let threshold_bytes = match (content_length, threshold_percent) {
+        (Some(length), Some(percent)) if (1..100).contains(&percent) => {
+            Some(length.saturating_mul(u64::from(percent)).saturating_add(99) / 100)
+        }
+        _ => None,
+    };
+
+    let file =
+        File::create(&temp_dest).map_err(|e| format!("Failed to create temp file: {e}"))?;
+    let mut writer = BufWriter::with_capacity(DOWNLOAD_WRITE_BUFFER_BYTES, file);
+    let stream_result = stream_download_body(
+        response.into_reader(),
+        &mut writer,
+        xor_bytes.as_deref(),
+        threshold_bytes,
+        request_id,
+        queue_generation,
+        cancel_token,
+        || {
+            if library_write_root.is_some() {
+                crate::library::ensure_relocation_inactive_in_process()
+            } else {
+                Ok(())
+            }
+        },
+        on_threshold,
+    );
+    drop(writer);
+    if let Err(err) = stream_result {
+        let _ = fs::remove_file(&temp_dest);
+        return Err(err);
+    }
 
     if cancel_token.is_cancelled() {
         let _ = fs::remove_file(&temp_dest);
@@ -491,7 +585,7 @@ pub(crate) fn download_to_file(
         }
     }
 
-    // Atomically move or copy finished file into final destination.
+    // Atomically rename on the destination volume; fall back to copy if needed.
     if fs::rename(&temp_dest, dest).is_err() {
         fs::copy(&temp_dest, dest).map_err(|e| {
             let _ = fs::remove_file(&temp_dest);
@@ -508,7 +602,8 @@ pub(crate) fn download_to_file(
 /// pass through; short or mismatched files fail so the caller retries or
 /// reports instead of keeping corrupt bytes.
 pub(crate) fn verify_image_magic(path: &str, expected_ext: &str) -> Result<(), String> {
-    if !check_image_magic_head(&read_head(path)?, expected_ext) {
+    let (head, len) = read_head(path)?;
+    if !check_image_magic_head(&head[..len], expected_ext) {
         return Err(format!(
             "Downloaded file is not a valid {expected_ext} image: {path}"
         ));
@@ -516,9 +611,9 @@ pub(crate) fn verify_image_magic(path: &str, expected_ext: &str) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn read_head(path: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn read_head(path: &str) -> Result<([u8; MAGIC_HEAD_BYTES], usize), String> {
     let mut f = File::open(path).map_err(|e| format!("Failed to open downloaded file: {e}"))?;
-    let mut head = vec![0u8; 16];
+    let mut head = [0u8; MAGIC_HEAD_BYTES];
     let mut n = 0;
     while n < head.len() {
         match f.read(&mut head[n..]) {
@@ -527,8 +622,7 @@ pub(crate) fn read_head(path: &str) -> Result<Vec<u8>, String> {
             Err(e) => return Err(format!("Failed to read downloaded file: {e}")),
         }
     }
-    head.truncate(n);
-    Ok(head)
+    Ok((head, n))
 }
 
 pub(crate) fn check_image_magic_head(head: &[u8], expected_ext: &str) -> bool {
@@ -554,11 +648,125 @@ pub(crate) fn check_image_magic_head(head: &[u8], expected_ext: &str) -> bool {
     }
 }
 
+fn descramble_typed<P>(
+    src: &ImageBuffer<P, Vec<P::Subpixel>>,
+    desc: &TileDescramble,
+    tile_w: u32,
+    tile_h: u32,
+) -> ImageBuffer<P, Vec<P::Subpixel>>
+where
+    P: Pixel,
+    P::Subpixel: Copy + Default,
+{
+    let (img_w, img_h) = src.dimensions();
+    let channels = P::CHANNEL_COUNT as usize;
+    let row_stride = img_w as usize * channels;
+    let tile_row_bytes = tile_w as usize * channels;
+    let src_raw = src.as_raw();
+    let mut out_raw = vec![P::Subpixel::default(); src_raw.len()];
+    let cols = desc.cols as usize;
+
+    for (dest_idx, &src_idx) in desc.order.iter().enumerate() {
+        let dest_x = (dest_idx % cols) * tile_row_bytes;
+        let dest_y = (dest_idx / cols) * tile_h as usize;
+        let src_x = (src_idx as usize % cols) * tile_row_bytes;
+        let src_y = (src_idx as usize / cols) * tile_h as usize;
+
+        for row in 0..tile_h as usize {
+            let s = (src_y + row) * row_stride + src_x;
+            let d = (dest_y + row) * row_stride + dest_x;
+            out_raw[d..d + tile_row_bytes].copy_from_slice(&src_raw[s..s + tile_row_bytes]);
+        }
+    }
+
+    // Copy right and bottom remainder strips directly without cloning the image.
+    let used_w = cols * tile_row_bytes;
+    let used_h = desc.rows as usize * tile_h as usize;
+    if used_w < row_stride {
+        for row in 0..used_h {
+            let start = row * row_stride + used_w;
+            let end = row * row_stride + row_stride;
+            out_raw[start..end].copy_from_slice(&src_raw[start..end]);
+        }
+    }
+    if used_h < img_h as usize {
+        let start = used_h * row_stride;
+        out_raw[start..].copy_from_slice(&src_raw[start..]);
+    }
+
+    ImageBuffer::from_raw(img_w, img_h, out_raw)
+        .expect("descrambled buffer size matches dimensions")
+}
+
+fn descramble_dynamic(
+    src: DynamicImage,
+    desc: &TileDescramble,
+    tile_w: u32,
+    tile_h: u32,
+) -> DynamicImage {
+    match src {
+        DynamicImage::ImageLuma8(buf) => {
+            DynamicImage::ImageLuma8(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageLumaA8(buf) => {
+            DynamicImage::ImageLumaA8(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageRgb8(buf) => {
+            DynamicImage::ImageRgb8(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageRgba8(buf) => {
+            DynamicImage::ImageRgba8(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageLuma16(buf) => {
+            DynamicImage::ImageLuma16(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageLumaA16(buf) => {
+            DynamicImage::ImageLumaA16(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageRgb16(buf) => {
+            DynamicImage::ImageRgb16(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageRgba16(buf) => {
+            DynamicImage::ImageRgba16(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageRgb32F(buf) => {
+            DynamicImage::ImageRgb32F(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        DynamicImage::ImageRgba32F(buf) => {
+            DynamicImage::ImageRgba32F(descramble_typed(&buf, desc, tile_w, tile_h))
+        }
+        other => {
+            let (img_w, img_h) = other.dimensions();
+            let mut out = ImageBuffer::new(img_w, img_h);
+            let cols = desc.cols as usize;
+            for (dest_idx, &src_idx) in desc.order.iter().enumerate() {
+                let dest_col = (dest_idx % cols) as u32;
+                let dest_row = (dest_idx / cols) as u32;
+                let src_col = src_idx % desc.cols;
+                let src_row = src_idx / desc.cols;
+                let view = other.view(src_col * tile_w, src_row * tile_h, tile_w, tile_h);
+                let _ = out.copy_from(&*view, dest_col * tile_w, dest_row * tile_h);
+            }
+            let used_w = desc.cols * tile_w;
+            let used_h = desc.rows * tile_h;
+            if used_w < img_w {
+                let right = other.view(used_w, 0, img_w - used_w, used_h);
+                let _ = out.copy_from(&*right, used_w, 0);
+            }
+            if used_h < img_h {
+                let bottom = other.view(0, used_h, img_w, img_h - used_h);
+                let _ = out.copy_from(&*bottom, 0, used_h);
+            }
+            DynamicImage::ImageRgba8(out)
+        }
+    }
+}
+
 pub(crate) fn apply_tile_descramble(path: &Path, desc: &TileDescramble) -> Result<(), String> {
-    let total = (desc.cols as usize) * (desc.rows as usize);
     if desc.cols == 0 || desc.rows == 0 {
         return Err("Descramble grid must have at least 1 column and 1 row".to_string());
     }
+    let total = (desc.cols as usize) * (desc.rows as usize);
     if desc.order.len() != total {
         return Err(format!(
             "Descramble order length {} does not match grid {}x{}",
@@ -567,22 +775,35 @@ pub(crate) fn apply_tile_descramble(path: &Path, desc: &TileDescramble) -> Resul
             desc.rows
         ));
     }
-    let mut seen = HashSet::with_capacity(total);
+    let mut seen = vec![false; total];
     for &idx in &desc.order {
-        if idx as usize >= total {
+        let slot = idx as usize;
+        if slot >= total {
             return Err(format!(
                 "Descramble order index {idx} out of range for grid of {total} tiles"
             ));
         }
-        if !seen.insert(idx) {
+        if seen[slot] {
             return Err(format!("Descramble order contains duplicate index {idx}"));
         }
+        seen[slot] = true;
     }
 
-    let raw = fs::read(path).map_err(|e| format!("Failed to read temp file for descramble: {e}"))?;
-    let format = image::guess_format(&raw)
+    let file =
+        File::open(path).map_err(|e| format!("Failed to read temp file for descramble: {e}"))?;
+    let mut reader = ImageReader::new(BufReader::new(file))
+        .with_guessed_format()
         .map_err(|e| format!("Failed to detect image format for descramble: {e}"))?;
-    let src = image::load_from_memory_with_format(&raw, format)
+    let format = reader
+        .format()
+        .ok_or_else(|| "Failed to detect image format for descramble: unknown format".to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(DESCRAMBLE_MAX_DIMENSION);
+    limits.max_image_height = Some(DESCRAMBLE_MAX_DIMENSION);
+    limits.max_alloc = Some(DESCRAMBLE_MAX_ALLOC_BYTES);
+    reader.limits(limits);
+    let src = reader
+        .decode()
         .map_err(|e| format!("Failed to decode image for descramble: {e}"))?;
     let (img_w, img_h) = (src.width(), src.height());
 
@@ -604,43 +825,40 @@ pub(crate) fn apply_tile_descramble(path: &Path, desc: &TileDescramble) -> Resul
         ));
     }
 
-    let mut out = src.clone();
+    let out = descramble_dynamic(src, desc, tile_w, tile_h);
 
-    for (dest_idx, &src_idx) in desc.order.iter().enumerate() {
-        let dest_col = (dest_idx % desc.cols as usize) as u32;
-        let dest_row = (dest_idx / desc.cols as usize) as u32;
-        let src_col = (src_idx % desc.cols) as u32;
-        let src_row = (src_idx / desc.cols) as u32;
-
-        let src_tile = src.crop_imm(src_col * tile_w, src_row * tile_h, tile_w, tile_h);
-        image::imageops::replace(
-            &mut out,
-            &src_tile,
-            (dest_col * tile_w).into(),
-            (dest_row * tile_h).into(),
-        );
-    }
-
-    // Remainder strips (bottom and right edges) stay in place from the clone.
-
-    let mut output_bytes: Vec<u8> = Vec::new();
+    let file = File::create(path)
+        .map_err(|e| format!("Failed to write descrambled image: {e}"))?;
+    let mut writer = BufWriter::with_capacity(DOWNLOAD_WRITE_BUFFER_BYTES, file);
     match format {
         image::ImageFormat::Jpeg => {
             let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
-                &mut output_bytes,
+                &mut writer,
                 DESCRAMBLE_JPEG_QUALITY,
             );
             out.write_with_encoder(encoder)
                 .map_err(|e| format!("Failed to encode descrambled JPEG: {e}"))?;
         }
+        image::ImageFormat::Png => {
+            let encoder = image::codecs::png::PngEncoder::new_with_quality(
+                &mut writer,
+                image::codecs::png::CompressionType::Fast,
+                image::codecs::png::FilterType::Sub,
+            );
+            out.write_with_encoder(encoder)
+                .map_err(|e| format!("Failed to encode descrambled PNG: {e}"))?;
+        }
         other => {
-            let cursor = std::io::Cursor::new(&mut output_bytes);
-            out.write_to(&mut std::io::BufWriter::new(cursor), other)
+            out.write_to(&mut writer, other)
                 .map_err(|e| format!("Failed to encode descrambled image: {e}"))?;
         }
     }
-
-    fs::write(path, &output_bytes)
+    writer
+        .flush()
         .map_err(|e| format!("Failed to write descrambled image: {e}"))?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "tests/network_tests.rs"]
+mod network_tests;
