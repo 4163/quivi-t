@@ -1,10 +1,12 @@
 import os
 import sys
 sys.dont_write_bytecode = True
+import hashlib
 import json
 import sqlite3
 import subprocess
 import shutil
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -52,6 +54,64 @@ def apply_submodule_sparse_checkout(config):
             sparse_patterns = ["/*"] + [f"!/{p.lstrip('/')}" for p in patterns]
             subprocess.run(["git", "sparse-checkout", "set", "--stdin"], cwd=section, input="\n".join(sparse_patterns).encode('utf-8'), check=True)
 
+def parse_github_raw_url(url):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.netloc != "raw.githubusercontent.com":
+        return None
+    parts = parsed.path.lstrip("/").split("/")
+    if len(parts) < 4:
+        return None
+    owner, repo = parts[0], parts[1]
+    if len(parts) >= 6 and parts[2] == "refs" and parts[3] in ("heads", "tags"):
+        ref = "/".join(parts[2:5])
+        rel_path = "/".join(parts[5:])
+    else:
+        ref = parts[2]
+        rel_path = "/".join(parts[3:])
+    return owner, repo, ref, urllib.parse.unquote(rel_path)
+
+def fetch_github_tree(owner, repo, ref, cache):
+    key = (owner, repo, ref)
+    if key in cache:
+        return cache[key]
+    api_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{urllib.parse.quote(ref, safe='/')}?recursive=1"
+    headers = {"User-Agent": "commit-pipeline"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        req = urllib.request.Request(api_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            tree = json.loads(resp.read().decode("utf-8")).get("tree", [])
+        cache[key] = {item["path"]: item["sha"] for item in tree if item.get("type") == "blob"}
+    except Exception:
+        cache[key] = None
+    return cache[key]
+
+def remote_checksum_matches(url, local_bytes, tree_cache):
+    gh = parse_github_raw_url(url)
+    if gh:
+        owner, repo, ref, rel_path = gh
+        tree = fetch_github_tree(owner, repo, ref, tree_cache)
+        remote_sha = tree.get(rel_path) if tree else None
+        if not remote_sha:
+            return False
+        local_sha = hashlib.sha1(f"blob {len(local_bytes)}\0".encode("utf-8") + local_bytes).hexdigest()
+        return local_sha == remote_sha
+
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "commit-pipeline"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            etag = (resp.headers.get("ETag") or "").strip().removeprefix("W/").strip('"').lower()
+    except Exception:
+        return False
+
+    if len(etag) == 32:
+        return etag == hashlib.md5(local_bytes).hexdigest()
+    if len(etag) == 64:
+        return etag == hashlib.sha256(local_bytes).hexdigest()
+    return False
+
 def download_remote_files(config):
     lines = []
     if "remote:/" in config:
@@ -65,17 +125,33 @@ def download_remote_files(config):
     if not lines:
         return
     print("=== Downloading remote files ===")
+    tree_cache = {}
     for line in lines:
-        if '=' in line:
-            url, dest = [x.strip() for x in line.split('=', 1)]
-            try:
-                dest_dir = os.path.dirname(dest)
-                if dest_dir:
-                    os.makedirs(dest_dir, exist_ok=True)
-                print(f"Downloading {url} -> {dest}")
-                urllib.request.urlretrieve(url, dest)
-            except Exception as e:
-                print(f"Failed to download {url}: {e}")
+        if '=' not in line:
+            continue
+        url, dest = [x.strip() for x in line.split('=', 1)]
+        try:
+            local_bytes = None
+            if os.path.isfile(dest):
+                with open(dest, 'rb') as f:
+                    local_bytes = f.read()
+                if remote_checksum_matches(url, local_bytes, tree_cache):
+                    print(f"Skipping {dest} (checksum matches)")
+                    continue
+
+            dest_dir = os.path.dirname(dest)
+            if dest_dir:
+                os.makedirs(dest_dir, exist_ok=True)
+            print(f"Downloading {url} -> {dest}")
+            with urllib.request.urlopen(url, timeout=30) as resp:
+                remote_bytes = resp.read()
+            if local_bytes is not None and hashlib.sha256(remote_bytes).digest() == hashlib.sha256(local_bytes).digest():
+                print(f"Skipping write for {dest} (checksum matches)")
+                continue
+            with open(dest, 'wb') as f:
+                f.write(remote_bytes)
+        except Exception as e:
+            print(f"Failed to download {url}: {e}")
 
 def read_additional_info():
     """Prompt the user for additional commit/push info from the terminal.
