@@ -64,6 +64,7 @@ The shortcut engine supports simultaneous multi-key combinations (e.g. `A + B`),
 | **Navigation** | |
 | Next item | `Shift+D` / `Shift+ArrowRight` / `Shift+S` / `Shift+ArrowDown` |
 | Previous item | `Shift+A` / `Shift+ArrowLeft` / `Shift+W` / `Shift+ArrowUp` |
+| Previous / next (viewport left / right half) | `DoubleMiddleClick` |
 | History back | `Alt+A` / `Alt+W` / `Alt+ArrowLeft` / `Alt+ArrowUp` / `MouseBack` |
 | History forward | `Alt+D` / `Alt+S` / `Alt+ArrowRight` / `Alt+ArrowDown` / `MouseForward` |
 | Parent directory | `Backspace` |
@@ -95,7 +96,7 @@ The shortcut engine supports simultaneous multi-key combinations (e.g. `A + B`),
 | Fullscreen | `4` / `Alt+Enter` / `F11` |
 | Exit fullscreen (Hold) | `Escape` |
 | Toggle thumbnail / list view | `T` |
-| Hide to tray | `Ctrl+Shift+H` |
+| Hide to tray | `Ctrl+H` |
 | **File operations** | |
 | Open directory | `Ctrl+O` |
 | Open file / archive | `Ctrl+Shift+O` |
@@ -180,9 +181,10 @@ What QuiviT ships with. The id in backticks is the value stored in config.
 - **Missing path.** A  missing path, folder or archive, or deleted directories while the app is open, falls the user back to the nearest existing ancestor, or the Drives view at the root.
 - **External edits.** QuiviT automatically reloads displayed media when another app overwrites the file, in both legacy and manhwa views.
 - **Single instance.** `Enabled`. Paths passed via command line, Explorer, or archives open in the active window session. To launch separate windows instead, toggle **Options → General → Allow only one QuiviT instance** and restart the app.
-- **Hide to tray.** `Ctrl+Shift+H` or **View → Hide to tray** hides every open window and leaves a tray icon. Tray Show or left-click restores all hidden windows, Quit exits.
+- **Hide to tray.** `Ctrl+H` or **View → Hide to tray** hides every open window and leaves a tray icon. Tray Show or left-click restores all hidden windows, Quit exits.
 - **Default sort.** `name`, ascending. Per-directory sort is kept for 100 folders, oldest dropped first. The global default is configurable in `quivit_config.json` under `frontend_data` as `default_sort`.
 - **Manhwa view.** `Disabled`. **Folder → Select / open next/previous** navigation steps via the visible viewport pages, while `PageUp` and `PageDown` double that. Keyboard navigation is strictly locked to media items, so folders and archives are not selectable via keyboard. Transform rotation is disabled to preserve vertical column reading order and prevent layout distortion.
+- **Viewport double-click navigation.** `DoubleMiddleClick`. Only accepts double left, middle, or right clicks, and ignores `MouseBack` and `MouseForward`. In manhwa view, double-clicking at the top or bottom stays on the strip instead of advancing to `..`. When bound to `DoubleRightClick`, right-clicking inside the viewport delays the context menu by up to `300ms` to detect a double-click.
 - **Video audio.** `Muted` at 50% volume. Volume and unmute states are session only. In manhwa view, each video has an individual audio pill; only one slot can be unmuted at a time, and scrolling a video off-screen mutes it.
 - **Thumbnails.** Static images load concurrently from the 96x96 OS thumbnail cache. While archive thumbnails, and animated images decode at full-size, one at a time for the visible rows. The file list performance drops significantly for such cases, so maybe don't use thumbnail view if the performance hinders navigation.
 - **Image swap.** The previous image stays up while the next loads, then the swap waits `45ms` after navigation settles. That avoids a blank frame when WebView2 decodes a large `<img>`. The delay is a Tauri and WebView2 tradeoff, for the time being it stays but hopefully it can be cut down further in the future.
@@ -422,7 +424,7 @@ QuiviT/
 │  ├─ src/
 │  │  ├─ archives/                # Archive reading and the open-archive cache
 │  │  ├─ commands/                # Calls the UI can make into Rust
-│  │  ├─ platform/                # Shell icons, thumbnails, previews, file attributes, native drop
+│  │  ├─ platform/                # Shell icons, thumbnails, previews, file attributes, native drop, context menu deferral
 │  │  ├─ tests/                   # Rust tests
 │  │  ├─ config.rs                # Load and save settings
 │  │  ├─ formats.rs               # Which extensions open and format icons

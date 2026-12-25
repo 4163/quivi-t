@@ -9,6 +9,10 @@ import { fixtures } from '../helpers/fixtures.js';
 describe('07 - OS Integration & Shell Origin Resolution', () => {
   before(async () => {
     await menubarPage.ensureMainWindow();
+    await browser.waitUntil(
+      async () => browser.execute(() => typeof window.__TAURI_INTERNALS__?.invoke === 'function'),
+      { timeout: 8000, timeoutMsg: 'Tauri IPC internals not ready in main window' }
+    );
   });
 
   it('queries supported format status list via Tauri IPC', async () => {

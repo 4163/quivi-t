@@ -1,10 +1,12 @@
-import { normalizeCombo, normalizeList } from './keyCombo.js';
+import { DOUBLE_CLICK_COMBOS, normalizeCombo, normalizeList } from './keyCombo.js';
 
 import { CATEGORIES as REGISTRY_CATEGORIES } from './actions.js';
 
 export const CATEGORIES = REGISTRY_CATEGORIES;
 
 export const SINGLE_INPUT_ACTIONS = new Set(['cmd-pan-drag', 'cmd-exit-fullscreen-hold']);
+export const DOUBLE_MOUSE_CLICK_BINDS = new Set(Object.values(DOUBLE_CLICK_COMBOS));
+export const DOUBLE_MOUSE_CLICK_ONLY_ACTIONS = new Set(['cmd-side-click-nav']);
 export const LOCKED_BINDINGS = {
   'cmd-exit-fullscreen-hold': new Set(['Escape']),
 };

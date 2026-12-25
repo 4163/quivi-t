@@ -8,6 +8,7 @@ import { normalizeCombo, normalizeList } from './services/keyCombo.js';
 import { activeFilterId, normalizeFilterOptions } from './services/registry.js';
 
 import { DEFAULT_KEYBINDS as REGISTRY_DEFAULTS } from './services/actions.js';
+import { DOUBLE_MOUSE_CLICK_BINDS, DOUBLE_MOUSE_CLICK_ONLY_ACTIONS } from './services/keybindDomain.js';
 import { normalizeWorkspaceLayout, normalizeWindowMenuVisibility } from './services/workspaceLayout.js';
 
 export const DEFAULT_KEYBINDS = REGISTRY_DEFAULTS;
@@ -98,6 +99,9 @@ export function mergeConfig(loaded) {
         const merged = { ...defaultClone, ...userBinds };
         for (const [actionId, combo] of Object.entries(merged)) {
           merged[actionId] = normalizeList(combo).map(normalizeCombo);
+        }
+        for (const actionId of DOUBLE_MOUSE_CLICK_ONLY_ACTIONS) {
+          merged[actionId] = (merged[actionId] || []).filter(bind => DOUBLE_MOUSE_CLICK_BINDS.has(bind));
         }
         const fullscreenExitHold = merged['cmd-exit-fullscreen-hold'];
         if (!fullscreenExitHold.includes('Escape')) fullscreenExitHold.push('Escape');

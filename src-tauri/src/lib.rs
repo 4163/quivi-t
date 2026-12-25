@@ -86,6 +86,8 @@ pub fn run() {
 
             #[cfg(windows)]
             platform::drop::install(&main_window).map_err(std::io::Error::other)?;
+            #[cfg(windows)]
+            platform::context_menu::install(&main_window).map_err(std::io::Error::other)?;
 
             windows::apply_shell_background(&main_window, &startup.config);
             platform::icons::warmup();
@@ -150,6 +152,7 @@ pub fn run() {
         get_initial_args,
         commands::windows::show_window,
         commands::windows::hide_to_tray,
+        commands::windows::cancel_deferred_context_menu,
         commands::windows::update_theme,
         pick_folder,
         check_is_animated,
@@ -190,7 +193,10 @@ pub fn run() {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 windows::close_secondary_windows(window.app_handle());
                 #[cfg(windows)]
-                platform::drop::shutdown();
+                {
+                    platform::context_menu::shutdown();
+                    platform::drop::shutdown();
+                }
             }
         })
         .build(tauri::generate_context!())

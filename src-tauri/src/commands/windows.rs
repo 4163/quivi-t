@@ -47,3 +47,11 @@ pub fn show_window(window: tauri::Window) {
 pub async fn hide_to_tray(app: tauri::AppHandle) -> Result<(), String> {
     crate::windows::hide_to_tray(&app)
 }
+
+#[tauri::command]
+pub fn cancel_deferred_context_menu(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    crate::platform::context_menu::cancel(&app);
+    #[cfg(not(windows))]
+    let _ = app;
+}

@@ -68,7 +68,7 @@ Every unit must hold these invariants on Telemetry B:
 - Zero regressions across all existing and Telemetry A tests in every applicable suite.
 - Zero `blackout`, `ty-teleport`, `unknown-action`, `action-error`, or `ipc-error` anomalies in replay diagnostics.
 - Zero console CSP violations after `U01` enables the explicit R2 CSP in `src-tauri/tauri.conf.json:12`.
-- All 68 active IPC commands, 10 Rust-to-JS events, 4 `quivit://` routes, `quivit-preview://` scheme, 14 scenario actions, and locked E2E page-object selectors keep identical contracts.
+- All 69 active IPC commands, 10 Rust-to-JS events, 4 `quivit://` routes, `quivit-preview://` scheme, 14 scenario actions, and locked E2E page-object selectors keep identical contracts.
 
 ---
 
@@ -167,7 +167,7 @@ Depends on: `U01`. Parallel with: None.
 | MP4 `moov` `size32 == 0` buffer allocation and chunked `ZipFile` read | 10 MiB upfront zero-alloc + single `read()` short-read truncation | Unified `read_moov_box` uses `take(limit).read_to_end()` with initial capacity `min(limit, 64 KiB)`; `formats::tests` 27/27 passed | 0 upfront 10 MiB alloc (`min(64 KiB)` growth); full chunked stream read | Pass |
 | `protocol.rs` route collisions (`/archive/.../{icon,thumb,tiff}/...`) | Substring `url.contains("/icon/")` dispatch; `parse_archive_url` subpath tests pass; `/icon/` always calls `spawn_blocking` | URI path prefix routing via `parse_route` (`/icon/`, `/thumb/`, `/tiff/`, `/archive/`); cached `/icon/` hits respond synchronously via `try_get_cached_native_icon_png_with_size`; bounded TIFF PNG LRU (`16` entries / `32 MiB`) invalidated on `drop_archive`; `protocol::tests` 18/18 passed | Prefix-routed to `/archive/`; cached `/icon/` skips `spawn_blocking` | Pass |
 | `thumbnails.rs` non-matte disk reads and `NATIVE_ICON_CACHE` bound | Unconditional `source_has_transparency` open; unbounded `HashMap` (`icons` 3, `thumbnails` 7 passing) | `should_reject_black_matte` skips `source_has_transparency` on transparent or non-matte pixels; `NATIVE_ICON_CACHE` capped at `MAX_NATIVE_ICON_CACHE_ENTRIES = 512` (`Arc<[u8]>`, ASCII-lowercase keys); fast PNG encode in `platform/gdi.rs`; `icons` 5/5, `thumbnails` 9/9 passed | 0 disk opens when opaque/non-matte; `MAX_NATIVE_ICON_CACHE_ENTRIES` enforced; fast PNG encode | Pass |
-| Replay `ipcProtocolProbe` and E2E parity (`manhwa-width-span`, `manhwa-buffer`, `manhwa-directory-entry-fits`, `manhwa-gif-bridge`, `manhwa-video-bridge`) | 0 blackouts, 0 anomalies across all 5 scenarios (`manhwa-gif-bridge` asset fetch 8.4ms); E2E `03-viewer` 9/9, `04-archives` 7/7, `07-os-integration` 4/4 | E2E `03-viewer` 9/9 (27936ms), `04-archives` 8/8 (21928ms; includes self-contained checkpoint regression test for short-column encrypted RAR/ZIP in manhwa view and `V1`–`V12` validation fixes across platform COM/STA/GDI, archives, protocol, and `manhwaStrip.js`), `07-os-integration` 4/4 (19826ms vs 28043ms); 0 protocol/IPC errors across all 5 scenarios; 0 blackouts/0 anomalies in `manhwa-width-span`, `manhwa-directory-entry-fits` (0 jank), `manhwa-gif-bridge` (0 jank), and `manhwa-video-bridge`. In `manhwa-buffer`, removing `ArchiveCache` lock stalls unblocked `zip.zip` rendering (baseline had `visTrue=0`, `maxImgs=0` across all 201 frames; post renders `visTrue=39`, `maxImgs=11`), unmasking pre-existing `manhwaStrip.js` serial decode cadence on 31.4 MB `BDレーベル.bmp` at 250ms pause (53 blackout frames; `--pause 1000` has 0 blackouts on steps 1-9) and `base.js:373` offscreen slot check on step 10 wrap through `..` (8 frames), logged for `U10` | Lower p95 under concurrent prefetch; 0 protocol/IPC errors; 0 blackout frames | Pass (U02 backend verified; `manhwa-buffer` frontend/probe issue logged for `U10`) |
+| Replay `ipcProtocolProbe` and E2E parity (`manhwa-width-span`, `manhwa-buffer`, `manhwa-directory-entry-fits`, `manhwa-gif-bridge`, `manhwa-video-bridge`) | 0 blackouts, 0 anomalies across all 5 scenarios (`manhwa-gif-bridge` asset fetch 8.4ms); E2E `03-viewer` 9/9, `04-archives` 7/7, `07-os-integration` 4/4 | E2E `03-viewer` 9/9 (27936ms), `04-archives` 8/8 (21928ms; includes self-contained checkpoint regression test for short-column encrypted RAR/ZIP in manhwa view and `V1` to `V12` validation fixes across platform COM/STA/GDI, archives, protocol, and `manhwaStrip.js`), `07-os-integration` 4/4 (19826ms vs 28043ms); 0 protocol/IPC errors across all 5 scenarios; 0 blackouts/0 anomalies in `manhwa-width-span`, `manhwa-directory-entry-fits` (0 jank), `manhwa-gif-bridge` (0 jank), and `manhwa-video-bridge`. In `manhwa-buffer`, removing `ArchiveCache` lock stalls unblocked `zip.zip` rendering (baseline had `visTrue=0`, `maxImgs=0` across all 201 frames; post renders `visTrue=39`, `maxImgs=11`), unmasking pre-existing `manhwaStrip.js` serial decode cadence on 31.4 MB `BDレーベル.bmp` at 250ms pause (53 blackout frames; `--pause 1000` has 0 blackouts on steps 1-9) and `base.js:373` offscreen slot check on step 10 wrap through `..` (8 frames), logged for `U10` | Lower p95 under concurrent prefetch; 0 protocol/IPC errors; 0 blackout frames | Pass (U02 backend verified; `manhwa-buffer` frontend/probe issue logged for `U10`) |
 | Dead IPC `drop_all_archives_cache` removal and facade check | Present; `pub(crate) mod cache`; Mocha 308/308 passed (`diagnosticsContract.test.js` green) | `drop_all_archives_cache` removed (0 refs across `src/`, `src-tauri/`, `mocha/`, `e2e/`); `mod cache` private in `archives/mod.rs`; all 13 active S09 IPCs intact; Mocha 308/308 passed (`diagnosticsContract.test.js` green) | Removed from `commands/archives.rs` and `lib.rs`; `mod cache` private; all 13 active S09 IPCs intact | Pass |
 
 ---
@@ -500,7 +500,7 @@ Depends on: `U03`, `U06`, `U08`. Parallel with: `U07`.
 
 ## U10: `fe-viewer-strip` (S06)
 
-Scope: `S06-01` to `S06-12` (`viewerRender.js` + `viewerBridge.js`, `manhwaStrip.js` + `manhwa/{stripPool,stripDecodeQueue,stripLayout}.js`, `viewerAudio.js` + `manhwaAudio.js` + `services/mediaAudioState.js`, `viewerGestures.js`, `services/viewerMath.js` + `services/keybindDomain.js:68` `computeSlotHue` import, `icoCells.js`, `viewer.js`, `fsUtils.js` `onManhwaMaxWidth`/`cancelWidthScan`, `e2e/replay-diagnostics/probes/viewerPipelineProbe.js:19-20` R4 fix in Telemetry A, atomic R4 removal of `index.html:419` `#viewer-audio` + `fsUtils.js:429-432` `buildAudioSrc` + `actions.js:25,42` `centerListItem` + `mocha/actions.test.js:171-184`, `main.js` `initViewer()` + grill ownership handoff).
+Scope: `S06-01` to `S06-12` (`viewerRender.js` + `viewerBridge.js`, `manhwaStrip.js` + `manhwa/{stripPool,stripDecodeQueue,stripLayout}.js`, `viewerAudio.js` + `manhwaAudio.js` + `services/mediaAudioState.js`, `viewerGestures.js`, `services/viewerMath.js` + `services/keybindDomain.js:70` `computeSlotHue` import, `icoCells.js`, `viewer.js`, `fsUtils.js` `onManhwaMaxWidth`/`cancelWidthScan`, `e2e/replay-diagnostics/probes/viewerPipelineProbe.js:19-20` R4 fix in Telemetry A, atomic R4 removal of `index.html:419` `#viewer-audio` + `fsUtils.js:429-432` `buildAudioSrc` + `actions.js:28,47` `centerListItem` + `mocha/actions.test.js:228,231`, `main.js` `initViewer()` + grill ownership handoff).
 Depends on: `U02`, `U05`, `U06`, `U09`. Parallel with: `U07`.
 
 ### Runnable commands
@@ -541,7 +541,7 @@ Depends on: `U02`, `U05`, `U06`, `U09`. Parallel with: `U07`.
 
 | Metric or invariant | Baseline (Telemetry A) | Post (Telemetry B) | Pass criterion | Verdict |
 |---|---|---|---|---|
-| Mocha (`mediaAudioState`, `viewerBridge`, `viewerStripLogic`, `viewerMath`, `actions`, `diagnosticsContract`) | Pending | Pending | 100% pass; Telemetry B updates `diagnosticsContract.test.js:68-98` for `manhwa/*` + `viewerBridge.js` and `actions.test.js:171-184` per R4 | Pending |
+| Mocha (`mediaAudioState`, `viewerBridge`, `viewerStripLogic`, `viewerMath`, `actions`, `diagnosticsContract`) | Pending | Pending | 100% pass; Telemetry B updates `diagnosticsContract.test.js:68-98` for `manhwa/*` + `viewerBridge.js` and `actions.test.js:228,231` per R4 | Pending |
 | Single-step preloaded swap latency (`image-decode-end` to `img-role-change` `active`, `sample-navigation`) | Flat `+45ms` debounce + redundant fetch/decode (Pending ms) | Pending | `~45ms` latency drop on preloaded next/prev steps; 0 throwaway `new Image()` allocations on warm pool | Pending |
 | `manhwaStrip` pool reuse, `decode()` calls, and pool segregation | `_acquireNode` dead (0 callers); 2x `pre.decode()`; video contaminates `_freePool` | Pending | 0 fresh `new Image()` when `_freePool` warm; 1 `decode()` per prefetched image; strict `IMG` vs `VIDEO` pools | Pending |
 | `manhwaAudio.syncPills` forced layout calls per frame | 2 `getBoundingClientRect()` per video x 2 calls/tick | Pending | 0 `getBoundingClientRect()` calls in `syncPills`; bounded pill pool reuse | Pending |
@@ -594,3 +594,33 @@ Depends on: `U01`, `U06`, `U09`, `U10`. Parallel with: `U07`.
 | `QuadCompositor` eager compile and Lanczos fragment kernel math | Compiles 2 programs eagerly; 42 `lanczos3()` calls/pixel | Pending | 1 program for non-Lanczos filters; 12 `lanczos3()` calls/pixel (precomputed `wx[6]`); 6 fewer trig calls/pixel via `u_rotCS` | Pending |
 | `viewerPipelines.js` hot-loop DOM/style hygiene and Anime4K lazy parse | 17 `getElementById('viewport')` sites; 2 `.style.removeProperty`; eager 202 KB `chains.js` parse | Pending | 0 `getElementById('viewport')` in hot loops; 0 `.style.removeProperty`; 0 ICO `toDataURL`; `chains.js` lazy-loaded on demand | Pending |
 | E2E `03-viewer.e2e.js` + Replay `filter-navigation`, `manhwa-ghost-phosphor`, `manhwa-gif-bridge`, `manhwa-video-bridge` | Pending | Pending | 100% pass; 0 blackout frames; 0 `canvas-ready-change` regressions; context-restore recovers cleanly | Pending |
+
+---
+
+## Upstream parity verification: `main` (`9b3f775`)
+
+Scope: Ported `main` (`9b3f775`) onto `refactor/decoupling-and-perf` (`ef59bd7`). Touched completed unit `U01` (`S08`: `platform/context_menu.rs`, `platform/mod.rs`, `commands/windows.rs`, `windows.rs`, `lib.rs`, `tests/context_menu_tests.rs`) and pending frontend units `U05`, `U07`, and `U10`.
+
+### Artifact paths
+
+| Suite | Post-parity artifact |
+|---|---|
+| Cargo | `.agents/major-refactor/telemetry/parity-9b3f775-cargo.json` |
+| Mocha | `.agents/major-refactor/telemetry/parity-9b3f775-mocha.json` |
+| E2E `01-startup` | `.agents/major-refactor/telemetry/parity-9b3f775-e2e-01-startup.json` |
+| E2E `07-os-integration` | `.agents/major-refactor/telemetry/parity-9b3f775-e2e-07-os-integration.json` |
+| E2E `03-viewer` | `.agents/major-refactor/telemetry/parity-9b3f775-e2e-03-viewer.json` |
+| Diagnose `sample-navigation` | `.agents/major-refactor/telemetry/parity-9b3f775-diagnose-sample-navigation.json` |
+
+### Parity comparison against prior baselines
+
+| Suite or check | Prior Telemetry B baseline | Post-parity (`9b3f775`) | Verdict |
+|---|---|---|---|
+| Static checks (`node --check` on 11 modified JS files + `07-os-integration.e2e.js`, `cargo check --tests`) | Clean | 12/12 JS checks exit 0; `cargo check --tests` exit 0 (`1.16s`) | Pass |
+| Cargo unit tests (`cargo test --manifest-path src-tauri/Cargo.toml`) | `U01`: 150/150 (`16154ms`); `U03`: 276/276 (`53894ms`) | 280/280 passed (`9296ms`, `6.62s` test exec; +4 new `platform::context_menu::tests` in `src-tauri/src/tests/context_menu_tests.rs`, 10/10 `windows::tests`, 0 failed) | Pass |
+| Mocha unit tests (`npm run mocha`) | `U01`: 308/308 (`5642ms`) | 312/312 passed (`5698ms`; +4 new tests in `mocha/actions.test.js` and `mocha/viewerMath.test.js`, 0 failed) | Pass |
+| E2E `01-startup` (`--agent`) | `U01`: 3/3 (`17352ms`) | 3/3 passed (`37377ms`, includes initial debug binary build) | Pass |
+| E2E `07-os-integration` (`--agent`) | `U01`: 4/4 (`17658ms`) | 4/4 passed (`19000ms`; added missing `window.__TAURI_INTERNALS__?.invoke` readiness guard in `07-os-integration.e2e.js:12-15` after faster startup exposed a pre-existing timing race) | Pass |
+| E2E `03-viewer` (`--agent`) | `U02`: 9/9 (`27936ms`) | 9/9 passed (`21482ms`) | Pass |
+| Replay `sample-navigation` (`--agent`) | `U01`: 5 steps, 0 blackouts, 0 anomalies, 1 jank frame | 5 steps, 0 blackouts, 0 anomalies, 0 IPC errors, 2 jank frames (`19056ms`) | Pass |
+| R2 CSP and deferred context menu check | Explicit R2 CSP active, 0 violations | 0 CSP violations and 0 `[Tauri:Frontend]` console errors across `01-startup`, `03-viewer`, `07-os-integration`, and `diagnose -- sample-navigation` logs; `platform::context_menu::install` and `shutdown` ran on every desktop launch (`4/4` unit tests in `context_menu_tests.rs`). A live viewport right-click with `DoubleRightClick` bound and `cancel_deferred_context_menu` invocation is not scripted in those E2E specs and was verified via unit tests, host `ICoreWebView2::ExecuteScript` R2 CSP analysis, and zero console errors across all four desktop runs. | Pass |

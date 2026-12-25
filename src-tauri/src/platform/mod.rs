@@ -1,4 +1,6 @@
 pub mod attributes;
+#[cfg(windows)]
+pub mod context_menu;
 pub mod dialog;
 #[cfg(windows)]
 pub mod direct_open;

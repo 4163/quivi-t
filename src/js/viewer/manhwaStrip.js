@@ -2417,12 +2417,15 @@ export function jumpManhwa(direction) {
   return handled;
 }
 
-export function navigateManhwa(delta) {
+export function navigateManhwa(delta, { stayInStrip = false } = {}) {
   if (!_active || _imageIndex.length === 0) return false;
   const state = Core.getState();
   const targetIndex = state.index < 0
     ? (delta < 0 ? getLastImageIndex() : getFirstImageIndex())
     : (state.index + delta + state.list.length) % state.list.length;
+  if (stayInStrip && _listToImgIdx.has(state.index) && !_listToImgIdx.has(targetIndex)) {
+    return true;
+  }
   if (state.index < 0) {
     Core.selectIndex(delta < 0 ? getLastImageIndex() : getFirstImageIndex());
   } else {
@@ -2441,11 +2444,11 @@ export function navigateManhwa(delta) {
   return true;
 }
 
-export function pageStrip(direction, pageMultiplier = 1) {
+export function pageStrip(direction, pageMultiplier = 1, { stayInStrip = false } = {}) {
   if (!_active || !_viewportState || !_layout.offsets.length || _imageIndex.length === 0) return false;
   // Outside the strip, keep walking the file list until media is selected.
   if (!_listToImgIdx.has(Core.getState().index)) {
-    return navigateManhwa(direction);
+    return stayInStrip ? true : navigateManhwa(direction);
   }
   const scale = _viewportState.getScale() || 1;
   const vpH = _viewport?.clientHeight || 800;
@@ -2461,6 +2464,7 @@ export function pageStrip(direction, pageMultiplier = 1) {
     const targetIdx = indexDirection > 0 ? getLastImageIndex() : getFirstImageIndex();
     if (targetIdx !== -1) {
       if (Core.getState().index === targetIdx) {
+        if (stayInStrip) return true;
         if (_revealBeforeLeavingStrip(indexDirection)) return true;
         return navigateManhwa(indexDirection);
       }
@@ -2468,7 +2472,7 @@ export function pageStrip(direction, pageMultiplier = 1) {
       if (direction > 0) {
         alignListItemBottom(targetIdx);
       } else {
-        triggerRevealListTop();
+        if (!stayInStrip) triggerRevealListTop();
         alignListItemTop(targetIdx);
       }
     }

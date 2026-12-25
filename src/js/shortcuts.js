@@ -2,11 +2,30 @@
  * shortcuts.js - keyboard shortcut matching and command dispatch.
  */
 
-import { formatKeysCombo, findAction, rebuildBindMap, normalizeCombo, formatKeyName, normalizeList, isModifierKey } from './services/keyCombo.js';
+import { formatKeysCombo, findAction, rebuildBindMap, normalizeCombo, formatKeyName, normalizeList, isModifierKey, DOUBLE_CLICK_COMBOS, DOUBLE_CLICK_MS } from './services/keyCombo.js';
+import { resolveViewportHalf } from './services/viewerMath.js';
 import { Statusbar } from './menubar/statusbar.js';
 import { closeMenus, syncViewMenu } from './menubar.js';
 export const activeKeys = new Set();
 export const activeButtons = new Set();
+
+const VIEWPORT_UI_SELECTOR = '#file-panel, #menubar, .menu-dropdown, #statusbar, #quivit-recorder-badge, #drop-overlay, #password-overlay, #url-overlay, #fullscreen-exit-region, .audio-control-container, .manhwa-volume, [data-ui]';
+const INTERACTIVE_VIEWPORT_SELECTOR = 'button, input, textarea, select, a';
+
+export function isViewportUiTarget(target) {
+  return !!(target && typeof target.closest === 'function' && target.closest(VIEWPORT_UI_SELECTOR));
+}
+
+function isEligibleViewportTarget(target, state) {
+  if (document.body?.classList?.contains('is-importing-url')) return false;
+  if (document.querySelector('#menubar .menu-item.open')) return false;
+  if (!state?.src || state.mode === 'empty') return false;
+  const vp = document.getElementById('viewport');
+  if (!vp || vp.classList.contains('empty')) return false;
+  if (!target || !vp.contains(target)) return false;
+  if (isViewportUiTarget(target) || target.closest?.(INTERACTIVE_VIEWPORT_SELECTOR)) return false;
+  return true;
+}
 
 export function updateMenuShortcuts(config) {
   const binds = config?.frontend_data?.keybinds || {};
@@ -208,6 +227,32 @@ function isInteractiveKeyTarget(e) {
 }
 
 export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPan }) {
+  let pendingContextMenuDelayMs = 0;
+  let maybeDeferredContextMenu = false;
+  let suppressRightContextMenu = false;
+  let lastRightDown = null;
+
+  function cancelDeferredContextMenu() {
+    const hadUnconsumedDelay = pendingContextMenuDelayMs > 0;
+    if (hadUnconsumedDelay) pendingContextMenuDelayMs = -1;
+    if (!maybeDeferredContextMenu && !hadUnconsumedDelay) return;
+    maybeDeferredContextMenu = false;
+    window.__TAURI__?.core?.invoke?.('cancel_deferred_context_menu').catch(() => {});
+  }
+
+  function suppressDoubleRightContextMenu() {
+    lastRightDown = null;
+    suppressRightContextMenu = true;
+    maybeDeferredContextMenu = true;
+    cancelDeferredContextMenu();
+  }
+
+  window.__quivitTakeContextMenuDelay = () => {
+    const delay = pendingContextMenuDelayMs;
+    pendingContextMenuDelayMs = 0;
+    if (delay > 0) maybeDeferredContextMenu = true;
+    return delay;
+  };
   updateKeyboardPanBindings(Core.getState().config);
   rebuildBindMap(Core.getState().config);
   window.addEventListener('quivit-config-loaded', () => {
@@ -305,6 +350,8 @@ export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPa
   };
 
   window.addEventListener('keydown', (e) => {
+    lastRightDown = null;
+    cancelDeferredContextMenu();
     if (document.body?.classList?.contains('is-importing-url')) {
       return;
     }
@@ -429,10 +476,50 @@ export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPa
   });
 
   window.addEventListener('blur', () => {
+    suppressRightContextMenu = false;
+    cancelDeferredContextMenu();
+    lastRightDown = null;
     clearHeldKeys();
   });
 
+  window.addEventListener('contextmenu', (e) => {
+    if (suppressRightContextMenu) {
+      suppressRightContextMenu = false;
+      // Preserve -1 if Click 1's ExecuteScript has not yet consumed it; Click 2's
+      // own ContextMenuRequested will not fire because preventDefault() cancels it.
+      if (pendingContextMenuDelayMs > 0) pendingContextMenuDelayMs = 0;
+      lastRightDown = null;
+      e.preventDefault();
+      return;
+    }
+
+    const state = Core.getState();
+    const hasDoubleRightBind = !!findAction(state.config, DOUBLE_CLICK_COMBOS[2]);
+    const now = Date.now();
+    const freshRightPress = lastRightDown
+      && lastRightDown.eligible
+      && (now - lastRightDown.time) < 2000;
+
+    if (hasDoubleRightBind && freshRightPress && isEligibleViewportTarget(e.target, state)) {
+      pendingContextMenuDelayMs = Math.max(0, DOUBLE_CLICK_MS - (now - lastRightDown.time));
+    } else {
+      pendingContextMenuDelayMs = 0;
+    }
+    lastRightDown = null;
+  }, { capture: true });
+
   window.addEventListener('mousedown', (e) => {
+    suppressRightContextMenu = false;
+    if (e.button !== 2) {
+      lastRightDown = null;
+      cancelDeferredContextMenu();
+    } else {
+      lastRightDown = {
+        time: Date.now(),
+        eligible: activeKeys.size === 0 && isEligibleViewportTarget(e.target, Core.getState())
+      };
+    }
+
     if (document.body?.classList?.contains('is-importing-url')) {
       if (e.target.closest?.('#menubar, #file-panel')) {
         e.preventDefault();
@@ -444,9 +531,8 @@ export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPa
     if (handleSideButtonPress(e)) return;
 
     // Mouse/double-click gestures are viewport actions, never over the file
-    // panel, menubar/dropdowns, or status bar (which handle their own clicks).
-    const isUI = e.target.closest('#file-panel, #menubar, .menu-dropdown, #statusbar, #quivit-recorder-badge, [data-ui]');
-    if (isUI) return;
+    // panel, menubar/dropdowns, status bar, overlays, or viewport audio controls.
+    if (isViewportUiTarget(e.target)) return;
 
     activeButtons.add(e.button);
     handleMouseButton(e);
@@ -459,7 +545,10 @@ export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPa
 
   window.addEventListener('auxclick', (e) => {
     // Windows fires auxclick for side buttons on release; navigation is press-only.
-    suppressSideButtonRelease(e);
+    if (suppressSideButtonRelease(e)) return;
+    if (e.button === 1 && !isViewportUiTarget(e.target) && findAction(Core.getState().config, DOUBLE_CLICK_COMBOS[1])) {
+      e.preventDefault();
+    }
   }, { capture: true });
 
   window.addEventListener('click', (e) => {
@@ -469,11 +558,10 @@ export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPa
     }
   }, { capture: true });
 
-  // Buttons 0 (left) and 2 (right) wait out a short window before dispatching
-  // their single-button binding so a rapid second press can be recognized as a
-  // DoubleClick / DoubleRightClick gesture instead of two separate clicks.
-  // Other buttons (middle, side) dispatch immediately.
-  const DOUBLE_CLICK_MS = 350;
+  // Buttons 0 (left), 1 (middle), and 2 (right) wait out a short window before
+  // dispatching their single-button binding so a rapid second press can be
+  // recognized as DoubleClick / DoubleMiddleClick / DoubleRightClick.
+  // Side buttons (3/4) stay press-only in handleSideButtonPress.
   let clickState = { button: null, x: 0, y: 0, time: 0, timer: null };
 
   function clearClickTimer() {
@@ -485,13 +573,15 @@ export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPa
 
   function handleMouseButton(e) {
     const button = e.button;
-    if (button !== 0 && button !== 2) {
+    const doubleCombo = DOUBLE_CLICK_COMBOS[button];
+    if (!doubleCombo) {
       handleShortcut(e);
       return;
     }
 
     const now = Date.now();
-    const isDouble = clickState.button === button
+    const isDouble = activeKeys.size === 0
+      && clickState.button === button
       && now - clickState.time < DOUBLE_CLICK_MS
       && Math.abs(e.clientX - clickState.x) < 8
       && Math.abs(e.clientY - clickState.y) < 8;
@@ -499,14 +589,31 @@ export function bindKeyboardShortcuts({ Core, dispatchAction, dispatchKeyboardPa
     if (isDouble) {
       clearClickTimer();
       clickState = { button: null, x: 0, y: 0, time: 0, timer: null };
-      const combo = button === 0 ? 'DoubleClick' : 'DoubleRightClick';
-      const actionId = findAction(Core.getState().config, combo);
+      const state = Core.getState();
+      const actionId = findAction(state.config, doubleCombo);
       if (actionId) {
+        if (actionId === 'cmd-side-click-nav') {
+          if (!isEligibleViewportTarget(e.target, state)) return;
+          const vp = document.getElementById('viewport');
+          const side = vp ? resolveViewportHalf(e.clientX, vp.getBoundingClientRect()) : null;
+          if (!side) return;
+          if (button === 2) suppressDoubleRightContextMenu();
+          e.preventDefault();
+          closeMenus();
+          dispatchAction(actionId, { viewport: true, side });
+          return;
+        }
+        if (button === 2) suppressDoubleRightContextMenu();
         e.preventDefault();
         closeMenus();
         dispatchAction(actionId);
       }
       return;
+    }
+
+    if (button === 1 && activeKeys.size === 0 && findAction(Core.getState().config, doubleCombo)) {
+      // Prevent native middle-click autoscroll even if MouseMiddle is unbound from pan-drag.
+      e.preventDefault();
     }
 
     const combo = formatKeysCombo(activeKeys, activeButtons);

@@ -38,7 +38,7 @@ export function createWorkspaceControls({ actionCtx, Viewer, strip, getVisibleIm
       if (!workspaceSurface) setLastInitiator('main');
       return dispatch(id, payload, actionCtx).catch(console.error);
     }
-    const forwarded = payload ? { wheel: payload.wheel, clientX: payload.clientX, clientY: payload.clientY, fileList: payload.fileList } : {};
+    const forwarded = payload ? { wheel: payload.wheel, clientX: payload.clientX, clientY: payload.clientY, fileList: payload.fileList, viewport: payload.viewport, side: payload.side } : {};
     if (forwarded.wheel) forwarded.clientX = forwarded.clientY = undefined;
     forwarded.initiator = 'workspace-file-list';
     return requestWorkspace('main', 'action', 'run', [id, forwarded]).catch(console.error);
