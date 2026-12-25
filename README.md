@@ -95,7 +95,7 @@ The shortcut engine supports simultaneous multi-key combinations (e.g. `A + B`),
 | Fullscreen | `4` / `Alt+Enter` / `F11` |
 | Exit fullscreen (Hold) | `Escape` |
 | Toggle thumbnail / list view | `T` |
-| Hide to tray | `Ctrl+Shift+H` |
+| Hide to tray | `Ctrl+H` |
 | **File operations** | |
 | Open directory | `Ctrl+O` |
 | Open file / archive | `Ctrl+Shift+O` |
@@ -180,7 +180,7 @@ What QuiviT ships with. The id in backticks is the value stored in config.
 - **Missing path.** A  missing path, folder or archive, or deleted directories while the app is open, falls the user back to the nearest existing ancestor, or the Drives view at the root.
 - **External edits.** QuiviT automatically reloads displayed media when another app overwrites the file, in both legacy and manhwa views.
 - **Single instance.** `Enabled`. Paths passed via command line, Explorer, or archives open in the active window session. To launch separate windows instead, toggle **Options → General → Allow only one QuiviT instance** and restart the app.
-- **Hide to tray.** `Ctrl+Shift+H` or **View → Hide to tray** hides every open window and leaves a tray icon. Tray Show or left-click restores all hidden windows, Quit exits.
+- **Hide to tray.** `Ctrl+H` or **View → Hide to tray** hides every open window and leaves a tray icon. Tray Show or left-click restores all hidden windows, Quit exits.
 - **Default sort.** `name`, ascending. Per-directory sort is kept for 100 folders, oldest dropped first. The global default is configurable in `quivit_config.json` under `frontend_data` as `default_sort`.
 - **Manhwa view.** `Disabled`. **Folder → Select / open next/previous** navigation steps via the visible viewport pages, while `PageUp` and `PageDown` double that. Keyboard navigation is strictly locked to media items, so folders and archives are not selectable via keyboard. Transform rotation is disabled to preserve vertical column reading order and prevent layout distortion.
 - **Video audio.** `Muted` at 50% volume. Volume and unmute states are session only. In manhwa view, each video has an individual audio pill; only one slot can be unmuted at a time, and scrolling a video off-screen mutes it.
