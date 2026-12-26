@@ -2,7 +2,7 @@
  * App version formatting and major-version character codenames.
  */
 
-export const FALLBACK_APP_VERSION = '1.0.0';
+export const FALLBACK_APP_VERSION = '1.1.0';
 
 export const GITHUB_REPO_URL = 'https://github.com/4163/quivi-t';
 export const GITHUB_RELEASES_URL = 'https://github.com/4163/quivi-t/releases';
