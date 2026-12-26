@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "1.0.0"
+version = "1.1.0"
 description = "A lightweight standalone port of Quivi, built with Tauri using vanilla web."
 authors = ["QuiviT Contributors"]
 edition = "2021"
